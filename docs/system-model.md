@@ -51,7 +51,7 @@ A **Circuit** carries something. A **Heat flow** is heat crossing from one place
 - A **Room** has readings. A **Zone** has the target and the call, and serves one or more rooms. A room may be served by several zones.
 - Each room has one **main zone**, whose target counts for comfort. It starts as the first zone with an air-temperature target and the owner can change it. A floor-temperature target never counts.
 - Three separate facts about a zone: it calls, the equipment runs, heat reaches it.
-- An **Opening** (window or door) is open, closed or unknown, with an "on purpose" mark set by the owner, never by a sensor.
+- An **Opening** (window or door) is open, closed or unknown, with an "on purpose" **Owner's note**, never set by a sensor.
 
 ## Calls and runs
 

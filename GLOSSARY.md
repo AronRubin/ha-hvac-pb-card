@@ -40,6 +40,14 @@ _Avoid_: Status, summary, headline
 How this particular system usually behaves under given conditions, learned from its own past.
 _Avoid_: Normal range, average, benchmark
 
+**Best seen**:
+The best a system has shown repeatedly in one mode, compared under similar conditions, never a single calm day. It is the reference where one direction is plainly better, such as how readily equipment starts or how hard a fan works for the same airflow. Heat used is compared with the **Baseline** instead.
+_Avoid_: Baseline (that is the usual), optimum, record
+
+**Frequent starts**:
+Equipment starting more often than its kind should. A short **Run** alone is never a sign of it.
+_Avoid_: Short cycling, toggling
+
 **Load**:
 How hard the system needs to work to hold the target, given the weather now or in the forecast.
 _Avoid_: Demand
@@ -71,6 +79,14 @@ _Avoid_: Tapping, consumption
 **Opening**:
 A window or door to the outdoors, open or closed, possibly open on purpose.
 _Avoid_: Contact, sensor
+
+**House description**:
+What the owner has entered about the house and its equipment, such as rooms, zones, sensors, volume and system size. How a card looks is not part of it.
+_Avoid_: Configuration, setup, profile
+
+**Owner's note**:
+Something the owner tells the card that no sensor can, such as an **Opening** being open on purpose, a changed filter, or an **Improvement** that is not a problem here.
+_Avoid_: Mark (that is what a reading carries), dismissal, override
 
 **Main zone**:
 The **Zone** whose target decides whether a **Room** is comfortable.
@@ -121,5 +137,5 @@ The closed circuit of an air conditioner or heat pump that carries heat between 
 _Avoid_: Coolant loop, refrigerant lines
 
 **Companion integration**:
-The optional Home Assistant part that keeps **Baselines** over the long term and reports **Improvements** while no card is open.
+The optional Home Assistant part that remembers for longer than a card can see. It keeps **Baselines**, the **Best seen** and **Owner's notes**, and finds **Improvements** while no card is open.
 _Avoid_: Backend, server, add-on
