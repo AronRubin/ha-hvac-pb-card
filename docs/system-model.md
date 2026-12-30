@@ -1,0 +1,105 @@
+# System model
+
+What every picture, chart and finding is built from. Words in bold are defined in [GLOSSARY.md](../GLOSSARY.md).
+
+## The structure
+
+```
+House
+  Weather        conditions now, forecast
+  Outdoor air    index, particles
+  Rooms          readings, openings
+  Meters         gas, electricity (never divided between parts)
+  Systems
+    Zones        target, call, the rooms they serve
+    Parts        burner, coil, fan, filter, tank ...
+    Circuits     closed or open, the parts they pass through
+    Heat flows   from, to, size
+    Runs         kind of call, steps
+```
+
+- Everything is a list, even when a version shows only the first entry.
+- A **System** is equipment joined by at least one **Circuit**. A furnace with AC is one system, a separate water heater another, and a combi boiler with floors and taps is one.
+- Comfort, **Load** and heat lost outdoors belong to the **House**, because several systems can heat it.
+- Shared equipment belongs to the system and is counted once, never once per zone or indoor head.
+
+## Circuits and heat flows
+
+A **Circuit** carries something. A **Heat flow** is heat crossing from one place or circuit to another. They are kept apart, because air going round delivers nothing by itself.
+
+| Circuit | Kind | Unit of flow |
+|---|---|---|
+| Room air through ducts | closed | cfm |
+| Boiler or floor water | closed | gpm |
+| Working fluid | closed, can reverse | usually unknown |
+| Burner gas: air in, exhaust out | open | none |
+| Tap water: cold in, hot out | open (a recirculation loop closes part of it) | gpm |
+| Fresh air: ventilator, exhaust fan | open | cfm |
+
+- A circuit may branch: zones behind dampers, floor loops behind valves, a bypass back to the return. Flow at the fan is therefore not always flow to the rooms.
+- The working fluid's direction follows the call. Defrost is shown only when it is reported.
+- A burner records where its air comes from (outdoors or the room) and how it vents (natural draft, fan-assisted, sealed, unknown).
+- An electric furnace has no burner circuit. Its strips give heat straight to the room air.
+- A tank or buffer is a part that **stores** heat, like a battery. It is never a source. It has a level when one is reported, and heat it loses while standing is a heat flow.
+
+**Size of a heat flow:** always a share of the system's maximum; real units (kW, BTU/h) only when a rated output or a heat reading exists. Heat lost outdoors starts as an estimate from the indoor-outdoor difference and is matched to delivered heat once a **Baseline** exists. **Load** uses the same scale, so it can be stated as a share of the maximum or as hours of running with nothing entered.
+
+**Fuel** is something a part uses, with an amount when known. Fuel becoming heat is a heat flow. A house meter may be compared with the sum of its parts, never split between them.
+
+## Rooms, zones, openings
+
+- A **Room** has readings. A **Zone** has the target and the call, and serves one or more rooms. A room may be served by several zones.
+- Each room has one **main zone**, whose target counts for comfort. It starts as the first zone with an air-temperature target and the owner can change it. A floor-temperature target never counts.
+- Three separate facts about a zone: it calls, the equipment runs, heat reaches it.
+- An **Opening** (window or door) is open, closed or unknown, with an "on purpose" mark set by the owner, never by a sensor.
+
+## Calls and runs
+
+- A **Call** is what a system is asked for: heat, cooling, fan, hot water, humidity, drying, fresh air.
+- A **Run** is the system answering one kind of call. Several zones asking for the same thing share one run, and the run records which zones were calling.
+- Ramps, stage changes, backup heat, defrost and waiting are **Steps** inside the run. Starts of single machines stay countable from the steps.
+- Different kinds of call have their own runs, which can overlap. If one has to wait (floors during a shower) it keeps its run and gets a waiting step. A call that is never answered has no run and shows as waiting, not as off.
+- The fan's short automatic run-on after a call is the tail of that run. A fan set to stay on is a call for fan and starts a new run.
+- A short gap in the data does not end a run.
+- **Hot water:** the tap makes the call, and a tank discharges to answer it. Use and recharging are always recorded as separate steps. **Where the run ends is a setting for the owner:** when the tank is recharged (proposed default) or when the tap closes. On a tankless heater both are the same moment. Recharging with no known use is a run with only a recharge step.
+
+**Each step holds:** start and end, kind (working, waiting, defrost, recharging, run-on), **Effort**, flow, and whether backup heat is on.
+
+| | Meaning | When not reported |
+|---|---|---|
+| Kind of call | hue | taken from the reported action |
+| Effort | the main machine's share of its own maximum | single-stage equipment: full. Otherwise unknown, drawn plain |
+| Backup heat | a separate mark | not drawn |
+| Flow | what the delivering circuit moves, as a share of its own maximum | a real amount, then a speed or percentage, then moving or still, then unknown. The last two give every block the same height |
+
+- "Backup" is a role a heat source has in its system. If it carries the call alone, effort is its own, still marked as backup.
+- The 24 h chart shows heating, cooling and fan runs. Humidity and fresh-air runs show in their own rows, hot water in its row.
+
+## Readings
+
+Every reading carries its value, unit, age, and one of three marks:
+
+- **Known:** measured, or reported by the maker's equipment.
+- **Estimated:** calculated, entered by the owner, or typical for this equipment.
+- **Unknown:** never drawn as off, closed or fine.
+
+The exact source is kept for "How it knows". **Amounts may be estimated; activity may not.** The one allowed conclusion: if a system has a single possible source, a call being answered means that source runs. Activity from an integration known to guess (heating whenever the mode is heat) is marked estimated, and the first read softens its wording.
+
+**Air readings** also carry what they measure, a room or outdoors, the averaging time, and for an index its scale and direction, because some run backwards. Good, fair and poor are worked out from a named standard and never stored as a reading.
+
+**Findings and faults** point at what they are about: a part, room, opening, system or the house.
+
+## Checked against the eight cases
+
+| Case | How it is described |
+|---|---|
+| 1. Furnace + 2-stage AC, tankless beside it | Two systems, one gas meter on the house. Furnace and AC share the room-air circuit |
+| 2. Heat pump in defrost, strips on | One heat run with a defrost step and the backup mark. Two heat flows at once: room air to outdoors, strips to room air |
+| 3. Dual fuel, compressor locked out | One heat run. The furnace carries it alone: its own effort, marked as backup |
+| 4. Combi, shower on, floors waiting | A hot water run working, a heat run with a waiting step |
+| 5. Boiler, mixed floors, radiators, indirect tank | One system, one water circuit with three branches, each with its own temperature; the tank stores heat |
+| 6. Three heads, one refused | One outdoor part, three zones. The refused call waits, but only if the integration reports it; otherwise that head's state is unknown |
+| 7. Four zones, two open, bypass open | One heat run listing the calling zones. The bypass is a branch, so flow to the rooms is unknown unless reported |
+| 8. A Nest and nothing else | One zone, one system. Heat run from the action; effort and flow unknown. The source is drawn running only if it is the only one entered |
+
+These were checked on paper only.

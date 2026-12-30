@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>HVAC card demo</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --primary-background-color: light-dark(#fafafa, #111111);
+        --card-background-color: light-dark(#ffffff, #1c1c1c);
+        --primary-text-color: light-dark(#141414, #e1e1e1);
+        --secondary-text-color: light-dark(#5e5e5e, #9b9b9b);
+        --divider-color: light-dark(#e0e0e0, #383838);
+      }
+      :root[data-theme='light'] { color-scheme: light; }
+      :root[data-theme='dark'] { color-scheme: dark; }
+      body {
+        margin: 0;
+        padding: 16px;
+        font: 16px/1.5 Roboto, system-ui, sans-serif;
+        color: var(--primary-text-color);
+        background: var(--primary-background-color);
+      }
+      form { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 16px; }
+      select { font: inherit; }
+      #card { max-width: 480px; }
+    </style>
+  </head>
+  <body>
+    <form>
+      <label>Scenario <select name="scenario"></select></label>
+      <label>Theme
+        <select name="theme">
+          <option value="auto">Same as this device</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+    </form>
+    <div id="card"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
