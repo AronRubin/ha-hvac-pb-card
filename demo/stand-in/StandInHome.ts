@@ -30,17 +30,22 @@ type Message = { type: string; [key: string]: unknown };
  */
 export class StandInHome implements HomeAssistant {
   readonly config: HomeAssistant['config'];
+  readonly locale: NonNullable<HomeAssistant['locale']>;
+  readonly themes: { darkMode: boolean };
+  readonly connected = true;
   readonly states: Record<string, HassEntity>;
   readonly connection: HomeAssistant['connection'];
-  readonly #scenario: Scenario;
+  readonly scenario: Scenario;
   readonly #now: number;
   readonly #updates: Map<string, Update[]>;
 
-  constructor(scenario: Scenario, day = new Date()) {
+  constructor(scenario: Scenario, { day = new Date(), dark = false }: { day?: Date; dark?: boolean } = {}) {
     const [hours = 0, minutes = 0] = scenario.clock.split(':').map(Number);
-    this.#scenario = scenario;
+    this.scenario = scenario;
     this.#now = new Date(day).setHours(hours, minutes, 0, 0);
     this.config = { unit_system: { temperature: scenario.temperatureUnit } };
+    this.locale = { language: 'en', time_format: scenario.temperatureUnit === '°C' ? '24' : '12' };
+    this.themes = { darkMode: dark };
     this.#updates = new Map(Object.keys(scenario.entities).map((id) => [id, this.#play(id)]));
     this.states = Object.fromEntries([...this.#updates].map(([id, updates]) => [id, toEntity(id, updates.at(-1)!)]));
     this.connection = { subscribeMessage: (callback, message) => this.#subscribe(callback, message) };
@@ -60,14 +65,14 @@ export class StandInHome implements HomeAssistant {
     if (message.type !== 'weather/subscribe_forecast') throw refuse(message);
     const id = String(message.entity_id);
     if (!this.states[id]) throw { code: 'invalid_entity_id', message: `Weather entity not found: ${id}` };
-    const hourly = this.#scenario.forecast?.[id];
+    const hourly = this.scenario.forecast?.[id];
     if (message.forecast_type !== 'hourly' || !hourly)
       throw {
         code: 'forecast_not_supported',
         message: `The weather entity does not support forecast type: ${String(message.forecast_type)}`,
       };
     const forecast = hourly.map(([hoursAhead, temperature, condition]) => ({
-      datetime: new Date(this.#now + hoursAhead * HOUR).toISOString(),
+      datetime: new Date(new Date(this.#now + hoursAhead * HOUR).setMinutes(0, 0, 0)).toISOString(),
       temperature,
       condition,
     }));
@@ -79,7 +84,7 @@ export class StandInHome implements HomeAssistant {
   }
 
   #play(id: string): Update[] {
-    const { attributes, past } = this.#scenario.entities[id]!;
+    const { attributes, past } = this.scenario.entities[id]!;
     let changed = 0;
     let previous: string | undefined;
     return past.map(([hoursAgo, state, extra]) => {

@@ -1,19 +1,83 @@
-import { LitElement, css, html, nothing } from 'lit';
-import { FirstRead } from './FirstRead.ts';
+import { LitElement, html, nothing, type PropertyValues } from 'lit';
+import { HOUR, MINUTE } from './analysis/Runs.ts';
+import { Story, type Section } from './analysis/Story.ts';
+import { WeekLine } from './analysis/WeekLine.ts';
+import type { Tone } from './FirstRead.ts';
+import { Formats } from './Formats.ts';
 import { HomeReader } from './home-assistant/HomeReader.ts';
+import { PastStates } from './home-assistant/PastStates.ts';
 import type { HomeAssistant } from './home-assistant/types.ts';
 import { parseConfig, type HvacCardConfig } from './HvacCardConfig.ts';
-import { UNKNOWN } from './model/Reading.ts';
+import type { ForecastHour } from './model/House.ts';
+import { valueOf } from './model/Reading.ts';
+import { OnPurpose } from './OnPurpose.ts';
+import { CutawayPicture } from './picture/CutawayPicture.ts';
+import { FlowFacts } from './picture/FlowFacts.ts';
+import { styles } from './styles.ts';
+import { AirRow } from './view/AirRow.ts';
+import { ComfortRow } from './view/ComfortRow.ts';
+import { DayChart } from './view/DayChart.ts';
+import { renderFinding } from './view/FindingPanel.ts';
+import { HumidityRow } from './view/HumidityRow.ts';
+import { icon, type IconName } from './view/icons.ts';
+import { renderRow, type Row } from './view/Row.ts';
+
+const WEEK = 7 * 24 * HOUR;
+/** The week's line moves slowly, and working it out is the heaviest thing the card does. */
+const LINE_LASTS = 15 * MINUTE;
+const RETRY = 5 * MINUTE;
+
+const TONE_ICON: Record<Tone, IconName | undefined> = {
+  plain: undefined, ok: 'check', expected: 'info', warning: 'warning', fault: 'fault', unknown: 'question',
+};
 
 export class HvacCard extends LitElement {
+  static override styles = styles;
   static override properties = {
     hass: { attribute: false },
+    now: { attribute: false },
     _config: { state: true },
+    _width: { state: true },
+    _forecast: { state: true },
+    _past: { state: true },
+    _toggled: { state: true },
+    _reading: { state: true },
+    _tick: { state: true },
   };
 
   // `declare` keeps these from replacing the accessors Lit makes from `properties`.
   declare hass?: HomeAssistant;
+  /** The clock. Replaced by the demo and the tests, which stand at a moment of their own. */
+  declare now: () => number;
   declare _config?: HvacCardConfig;
+  declare _width: number;
+  declare _forecast: ForecastHour[];
+  declare _past: 'waiting' | 'ready' | 'failed';
+  declare _toggled: ReadonlyMap<Section, boolean>;
+  declare _reading: number | undefined;
+  declare _tick: number;
+
+  readonly #states = new PastStates();
+  readonly #onPurpose = new OnPurpose();
+  readonly #size = new ResizeObserver(([entry]) => (this._width = Math.round(entry!.contentRect.width)));
+  readonly #sight = new IntersectionObserver(([entry]) => this.toggleAttribute('unseen', !entry!.isIntersecting));
+  #tracked: string[] = [];
+  #line?: { value: WeekLine; at: number };
+  #timer?: ReturnType<typeof setInterval>;
+  #loadedAt = 0;
+  /** Counts the times the card started over, so that a late answer to an earlier start is dropped. */
+  #start = 0;
+  #stopForecast?: () => void;
+
+  constructor() {
+    super();
+    this.now = Date.now;
+    this._width = 0;
+    this._forecast = [];
+    this._past = 'waiting';
+    this._toggled = new Map();
+    this._tick = 0;
+  }
 
   /** A first guess when someone adds the card: the first thermostat, and the first weather entity. */
   static getStubConfig(_hass: HomeAssistant, entities: string[]): Omit<HvacCardConfig, 'type'> {
@@ -27,43 +91,203 @@ export class HvacCard extends LitElement {
 
   setConfig(config: unknown): void {
     this._config = parseConfig(config);
+    const { attributes, states, airOnly } = HomeReader.entities(this._config);
+    this.#tracked = [...attributes, ...states, ...airOnly];
+    if (this.isConnected && this.hass) this.#begin();
   }
 
   getCardSize(): number {
-    return 2;
+    return 12;
   }
 
   getGridOptions() {
     return { columns: 12, min_columns: 6 };
   }
 
-  protected override render() {
-    const zone = this._config?.systems[0]?.zones[0];
-    if (!this.hass || !zone) return nothing;
-    const home = new HomeReader(this.hass);
-    const weather = this._config?.weather;
-    const read = new FirstRead(home.zone(zone.entity), weather ? home.outdoorTemperature(weather) : UNKNOWN);
-    return html`
-      <ha-card>
-        <h2>${read.headline}</h2>
-        ${read.sentence ? html`<p>${read.sentence}</p>` : nothing}
-      </ha-card>
-    `;
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.#size.observe(this);
+    this.#sight.observe(this);
+    this.#timer = setInterval(() => this.#minute(), MINUTE);
+    if (this.hass && this._config) this.#begin();
   }
 
-  static override styles = css`
-    ha-card {
-      padding: 16px;
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.#size.disconnect();
+    this.#sight.disconnect();
+    clearInterval(this.#timer);
+    this.#start++;
+    this.#stopForecast?.();
+    this.#stopForecast = undefined;
+  }
+
+  /** Home Assistant hands over a new `hass` for every change in the house, and most have nothing to do with this card. */
+  protected override shouldUpdate(changed: PropertyValues): boolean {
+    if (changed.size > 1 || !changed.has('hass')) return true;
+    const before = changed.get('hass') as HomeAssistant | undefined;
+    const { hass } = this;
+    if (!before || !hass) return true;
+    return (
+      before.themes?.darkMode !== hass.themes?.darkMode ||
+      before.locale !== hass.locale ||
+      before.connected !== hass.connected ||
+      this.#tracked.some((id) => before.states[id] !== hass.states[id])
+    );
+  }
+
+  protected override willUpdate(changed: PropertyValues): void {
+    if (!changed.has('hass') || !this.hass) return;
+    const before = changed.get('hass') as HomeAssistant | undefined;
+    this.toggleAttribute('dark', this.hass.themes?.darkMode === true);
+    if ((!before && this._config) || (before?.connected === false && this.hass.connected !== false)) this.#begin();
+    else if (this._past === 'ready') this.#states.follow(this.hass, this.#tracked);
+  }
+
+  protected override render() {
+    if (!this.hass || !this._config) return nothing;
+    const story = this.#story();
+    const { firstRead, findings, humidity } = story;
+    const toneIcon = TONE_ICON[firstRead.tone];
+    const rows: [Section, Row][] = [['comfort', new ComfortRow(story)]];
+    if (humidity) rows.push(['humidity', new HumidityRow(story, Math.max(260, this._width - 34))]);
+    if (AirRow.hasSomething(story)) rows[story.air.urgent ? 'unshift' : 'push'](['air', new AirRow(story)]);
+    return html`
+      <ha-card>
+        <header>
+          <h2>${firstRead.headline}</h2>
+          <span class="verdict ${firstRead.tone}">${toneIcon ? icon(toneIcon, 18) : nothing}${firstRead.verdict}</span>
+        </header>
+        ${new CutawayPicture(new FlowFacts(story)).render()}
+        ${this.#schedule(story)}
+        ${findings.map((finding) => renderFinding(finding, this.#markOnPurpose))}
+        ${this._width ? this.#chart(story) : nothing}
+        ${rows.map(([section, row]) => renderRow(row, this.#isOpen(story, section), () => this.#toggle(story, section)))}
+        <footer><button class="action" @click=${this.#openThermostat}>${icon('dial', 20)} Thermostat</button></footer>
+      </ha-card>`;
+  }
+
+  #story(): Story {
+    const hass = this.hass!;
+    const now = this.now();
+    const house = new HomeReader(hass, this.#states).house(this._config!, this.#onPurpose.has);
+    if (this._past === 'ready' && (!this.#line || now - this.#line.at > LINE_LASTS))
+      this.#line = { value: new WeekLine(house.systems[0]!, house.weather.temperatures, now), at: now };
+    const { language, time_format: clock, time_zone: zone } = hass.locale ?? {};
+    const formats = new Formats({
+      ...(language && clock !== 'system' && { language }),
+      ...((clock === '12' || clock === '24') && { hour12: clock === '12' }),
+      ...(zone === 'server' && hass.config.time_zone && { timeZone: hass.config.time_zone }),
+    });
+    return new Story(house, this._forecast, this.#line?.value, now, formats);
+  }
+
+  /** What is being held and until when, and the one time ahead worth knowing. */
+  #schedule({ system, formats, reachesTarget, aheadMatters, turningPoint }: Story) {
+    const { target: held, preset, nextChange } = system.zones[0]!;
+    const target = valueOf(held);
+    const words = [
+      preset ? preset[0]!.toUpperCase() + preset.slice(1).replaceAll('_', ' ') : target && 'Holding',
+      target && formats.range(target.low, target.high),
+      target && nextChange !== undefined && `until ${formats.clock(nextChange)}`,
+    ].filter(Boolean);
+    const soon = reachesTarget
+      ? `About ${formats.degrees(reachesTarget.target)} by ${formats.time(reachesTarget.at)}`
+      : aheadMatters && turningPoint && `${formats.degrees(turningPoint.temperature)} by ${formats.time(turningPoint.at)}`;
+    if (!words.length && !soon) return nothing;
+    return html`<div class="schedule">
+      <span class="pair quiet">${words.length ? html`${icon('clock', 17)}${words.join(' ')}` : nothing}</span>
+      ${soon ? html`<b>${soon}</b>` : nothing}
+    </div>`;
+  }
+
+  #chart(story: Story) {
+    if (this._past === 'failed') return html`<p class="note padded">Home Assistant did not give the history, so the past is not shown. Trying again soon.</p>`;
+    return new DayChart(story, {
+      width: this._width - 2,
+      large: this.#isOpen(story, 'chart'),
+      ready: this._past === 'ready',
+      ...(this._reading !== undefined && { reading: this._reading }),
+      onResize: () => this.#toggle(story, 'chart'),
+      onRead: (at) => (this._reading = at),
+    }).render();
+  }
+
+  /** What the person chose stays until the card is opened again. Otherwise the most pressing things open. */
+  #isOpen(story: Story, section: Section): boolean {
+    return this._toggled.get(section) ?? story.comesForward.has(section);
+  }
+
+  #toggle(story: Story, section: Section): void {
+    this._toggled = new Map(this._toggled).set(section, !this.#isOpen(story, section));
+    this._reading = undefined;
+  }
+
+  #markOnPurpose = (openings: string[]): void => {
+    for (const id of openings) {
+      const opened = this.hass?.states[id]?.last_changed;
+      if (opened) this.#onPurpose.mark(id, opened);
     }
-    h2 {
-      margin: 0;
-      font-size: 1.25rem;
-      font-weight: 600;
-      line-height: 1.3;
+    this._tick++;
+  };
+
+  /** Opens Home Assistant's own dialog, which has every control the thermostat offers. */
+  #openThermostat = (): void => {
+    const entityId = this._config!.systems[0]!.zones[0]!.entity;
+    this.dispatchEvent(new CustomEvent('hass-more-info', { detail: { entityId }, bubbles: true, composed: true }));
+  };
+
+  #minute(): void {
+    this._tick++;
+    if (this._past === 'failed' && Date.now() - this.#loadedAt > RETRY) this.#begin();
+    this.#states.trim(this.now() - WEEK - HOUR);
+  }
+
+  #begin(): void {
+    const start = ++this.#start;
+    void this.#load(start);
+    void this.#followForecast(start);
+  }
+
+  async #load(start: number): Promise<void> {
+    const hass = this.hass!;
+    const { attributes, states, airOnly } = HomeReader.entities(this._config!);
+    const now = this.now();
+    this.#loadedAt = Date.now();
+    try {
+      const past = await PastStates.fetch(hass, [
+        { entities: attributes, from: now - WEEK, attributes: true },
+        { entities: states, from: now - WEEK, attributes: false },
+        // A humidifier says what it does in an attribute.
+        { entities: airOnly, from: now - 24 * HOUR, attributes: true },
+      ]);
+      if (start !== this.#start) return;
+      this.#states.replace(past);
+      this.#states.follow(this.hass!, this.#tracked);
+      this.#line = undefined;
+      this._past = 'ready';
+    } catch (error) {
+      if (start !== this.#start) return;
+      console.warn('hvac-card: no history', error);
+      if (this._past !== 'ready') this._past = 'failed';
     }
-    p {
-      margin: 4px 0 0;
-      color: var(--secondary-text-color);
+  }
+
+  async #followForecast(start: number): Promise<void> {
+    this.#stopForecast?.();
+    this.#stopForecast = undefined;
+    this._forecast = [];
+    const { weather } = this._config!;
+    if (!weather) return;
+    try {
+      const stop = await new HomeReader(this.hass!).followForecast(weather, (hours) => {
+        if (start === this.#start) this._forecast = hours;
+      });
+      const quietly = () => void stop().catch(() => {});
+      if (start === this.#start) this.#stopForecast = quietly;
+      else quietly();
+    } catch {
+      // Not every weather source has an hourly forecast. The hours ahead then stay empty.
     }
-  `;
+  }
 }

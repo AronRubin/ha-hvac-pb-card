@@ -20,16 +20,25 @@ A Home Assistant card that explains a home's heating, cooling and hot water. The
 |---|---|
 | `npm run demo` | Demo page with the invented scenarios |
 | `npm run typecheck` | Type check |
+| `npm run preview:demo` | Serves the demo already built by `npm run build:demo` |
 | `npm test` | Unit tests |
 | `npm run test:browser` | Builds, then tests the demo page and the built file in Chromium and Firefox |
 | `npm run build` | The one file users install, in `dist/` |
 
 ## How it is put together
 
-- `src/home-assistant/HomeReader.ts` is the only code that reads Home Assistant. It returns readings marked known, estimated or unknown; the rest of the card never sees an entity.
+- Each folder in `src` uses only the ones above it in this list. `HvacCard.ts` wires them together.
+  1. `model`: the house, its readings (known, estimated or unknown) and their history as a `Series`.
+  2. `home-assistant`: the only code that reads Home Assistant. The rest of the card never sees an entity.
+  3. `analysis`: works everything out. `Story` holds all that the card says about one moment.
+  4. `view`: the icons, the chart, the rows and the panels.
+  5. `picture`: `FlowFacts` is what every theme is given; `CutawayPicture` draws it. A theme never works anything out.
+- What opens by itself, and at which limits, is in [docs/system-model.md](docs/system-model.md#what-comes-forward-by-itself).
 - Unknown is never shown as off, closed or fine, and activity is never guessed from the mode.
 - Configuration is lists all the way down, even while only the first entry is used. Its shape is provisional until setup is designed.
 - Use Home Assistant's theme variables and `ha-card`. Its other `ha-*` elements can change in any release, so don't rely on them.
 - `demo/stand-in/StandInHome.ts` imitates Home Assistant for the demo, the tests and the README pictures. It refuses whatever it does not imitate. Before adding a reply, check the real shape in Home Assistant's source.
+- Scenarios are in `demo/scenarios`. `InventedHouse` plays a week of an invented home from a few options; a scenario is played only when it is opened, because that takes a moment.
+- The browser tests run on the built demo with few workers. The dev server and more workers both made Firefox time out.
 - The card works without the companion integration.
 - Name a file after its main class.

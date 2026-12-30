@@ -25,7 +25,7 @@
       }
       form { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 16px; }
       select { font: inherit; }
-      #card { max-width: 480px; }
+      #card { max-width: var(--card-width, 430px); }
     </style>
   </head>
   <body>
@@ -36,6 +36,13 @@
           <option value="auto">Same as this device</option>
           <option value="light">Light</option>
           <option value="dark">Dark</option>
+        </select>
+      </label>
+      <label>Width
+        <select name="width">
+          <option value="344">Phone</option>
+          <option value="430">Column</option>
+          <option value="620">Wide</option>
         </select>
       </label>
     </form>

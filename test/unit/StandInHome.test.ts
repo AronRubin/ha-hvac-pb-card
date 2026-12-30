@@ -9,6 +9,7 @@ const scenario: Scenario = {
   title: 'Test',
   clock: '12:00',
   temperatureUnit: '°C',
+  config: { systems: [] },
   entities: {
     'climate.a': {
       attributes: { temperature: 20 },
@@ -21,7 +22,7 @@ const scenario: Scenario = {
   },
   forecast: { 'weather.a': [[0, 3, 'sunny'], [1, 4, 'sunny']] },
 };
-const home = new StandInHome(scenario, day);
+const home = new StandInHome(scenario, { day });
 const hour = (h: number) => new Date(2026, 0, 10, h).getTime() / 1000;
 const history = (extra: Record<string, unknown> = {}) =>
   home.callWS<Record<string, { s: string; a?: object; lu: number; lc?: number }[]>>({
@@ -76,7 +77,8 @@ describe('StandInHome', () => {
 });
 
 describe('scenarios', () => {
-  it.each(scenarios)('$id runs forward in time and has a unique id', ({ id, entities }) => {
+  it.each(scenarios)('$id runs forward in time and has a unique id', ({ id, play }) => {
+    const { entities } = play();
     expect(scenarios.filter((s) => s.id === id)).toHaveLength(1);
     for (const { past } of Object.values(entities)) {
       const hours = past.map(([hoursAgo]) => hoursAgo);

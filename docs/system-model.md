@@ -89,6 +89,18 @@ The exact source is kept for "How it knows". **Amounts may be estimated; activit
 
 **Findings and faults** point at what they are about: a part, room, opening, system or the house.
 
+## What comes forward by itself
+
+At most two things are open at once. In order: a fault, a thermostat that has gone silent, an open window or door that matters, urgent air quality, comfort, the hours ahead. The limits are first guesses, except the air and humidity levels, which come from the sources named in the code.
+
+| What | Limit | Where |
+|---|---|---|
+| Thermostat silent | nothing reported for 30 minutes | `Findings.ts` |
+| Comfort | a room 3 °F or more from the target | `Comfort.ts` |
+| Hours ahead | expected work of 85% of the maximum, or 50% when that is 1.5 times what is expected now | `Story.ts` |
+| Air | particles 9 and 35 µg/m³, CO₂ 1,000 and 2,000 ppm, US index 50 and 100 | `AirLevels.ts` |
+| Humidity | 30 to 50%, less when severe cold is coming | `HumidityBand.ts` |
+
 ## Checked against the eight cases
 
 | Case | How it is described |

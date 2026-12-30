@@ -10,6 +10,7 @@
     "demo": "vite --config vite.demo.config.ts",
     "build": "vite build",
     "build:demo": "vite build --config vite.demo.config.ts",
+    "preview:demo": "vite preview --config vite.demo.config.ts --outDir ../demo-dist",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:browser": "playwright test"

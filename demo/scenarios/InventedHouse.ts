@@ -1,0 +1,221 @@
+import type { HvacCardConfig } from '../../src/HvacCardConfig.ts';
+import type { Scenario, ScenarioEntity } from './Scenario.ts';
+
+type Past = ScenarioEntity['past'];
+type Keyframes = [hours: number, value: number][];
+
+export interface Held {
+  low: number;
+  high: number;
+  preset: string;
+}
+
+export interface HouseOptions {
+  id: string;
+  title: string;
+  /** Local time of day at which the scenario stands, give or take the wait for `doing`. */
+  clock: string;
+  /** Mean outdoor temperature by hours from now. The day's swing comes on top. */
+  outside: Keyframes;
+  swing: number;
+  condition: string;
+  /** What the thermostat holds from each time of day on. */
+  schedule: [clock: string, held: Held][];
+  /** What the system should be doing at the moment the scenario stands at. */
+  doing?: 'heating' | 'cooling' | 'idle';
+  humidity?: Keyframes;
+  /** Hours ago that the furnace stopped with a fault. */
+  faultSince?: number;
+  /** Hours ago that the thermostat went silent. */
+  silentSince?: number;
+  /** Hours ago that the fan was set to stay on. */
+  fanSince?: number;
+  /** Everything else in the home, by entity id, and where the card is told to find it. */
+  others?: Record<string, ScenarioEntity>;
+  config?: Partial<Omit<HvacCardConfig, 'type' | 'systems'>>;
+  humidifier?: [from: number, to: number][];
+  filterLeft?: number;
+}
+
+const STEP = 1 / 60;
+const DAYS = 7.5;
+
+// The invented house and its equipment. Round numbers, chosen to look plausible and to match no real home.
+const HOURS_TO_COOL = 32;
+const FREE_HEAT = 6;
+const FURNACE_PER_HOUR = 3.6;
+const COOLER_PER_HOUR = 1.8;
+const FURNACE_STEPS = [0.4, 0.7, 1];
+const airflowOf = (effort: number) => Math.round((480 + 700 * effort) / 10) * 10;
+const COOLING_AIRFLOW = 1100;
+const FAN_AIRFLOW = 500;
+
+const hoursOf = (clock: string): number => {
+  const [hours = 0, minutes = 0] = clock.split(':').map(Number);
+  return hours + minutes / 60;
+};
+
+const clockOf = (hours: number): string => {
+  const minutes = Math.round((((hours % 24) + 24) % 24) * 60) % 1440;
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+};
+
+const along = (keyframes: Keyframes, at: number): number => {
+  const next = keyframes.findIndex(([hours]) => hours >= at);
+  if (next === -1) return keyframes.at(-1)![1];
+  if (next === 0) return keyframes[0]![1];
+  const [[h0, v0], [h1, v1]] = [keyframes[next - 1]!, keyframes[next]!];
+  return v0 + ((v1 - v0) * (at - h0)) / (h1 - h0);
+};
+
+/** Something that switches on and off, from its runs in hours ago. */
+export const switched = (name: string, runs: [from: number, to: number][], attributes: Record<string, unknown> = {}): ScenarioEntity => ({
+  attributes: { friendly_name: name, ...attributes },
+  past: [[24, 'off'], ...runs.flatMap(([from, to]): Past => (to > 0 ? [[from, 'on'], [to, 'off']] : [[from, 'on']]))],
+});
+
+export const sensor = (name: string, unit: string | undefined, past: [hoursAgo: number, value: number][]): ScenarioEntity => ({
+  attributes: { friendly_name: name, state_class: 'measurement', ...(unit && { unit_of_measurement: unit }) },
+  past: past.map(([hoursAgo, value]) => [hoursAgo, String(value)]),
+});
+
+/**
+ * Plays a week in an invented house: a three-stage furnace, a one-stage air conditioner and a thermostat, minute
+ * by minute. The card learns what is usual from that week, so the past has to follow the weather as a real one does.
+ */
+export function inventHouse(options: HouseOptions): Scenario {
+  const clock = hoursOf(options.clock);
+  const outsideAt = (h: number) => along(options.outside, h) + options.swing * Math.cos(((clock + h - 15) / 24) * 2 * Math.PI);
+  const schedule = options.schedule.map(([from, held]) => ({ hour: hoursOf(from), from, held }));
+  const heldAt = (h: number) => {
+    const hour = (((clock + h) % 24) + 24) % 24;
+    return (schedule.findLast((change) => change.hour <= hour) ?? schedule.at(-1)!).held;
+  };
+  const changeAfter = (h: number) => {
+    const hour = (((clock + h) % 24) + 24) % 24;
+    return (schedule.find((change) => change.hour > hour) ?? schedule[0]!).from;
+  };
+
+  interface Minute { at: number; action: string; temperature: number; effort: number; airflow: number }
+  const minutes: Minute[] = [];
+  let temperature = heldAt(-DAYS * 24).low;
+  let action = 'idle';
+  let effort = 0;
+  let since = 0;
+  const end = options.doing ? 3 : 0;
+  for (let at = -DAYS * 24; at <= end + STEP / 2; at += STEP) {
+    const held = heldAt(at);
+    const outside = outsideAt(at);
+    const broken = options.faultSince !== undefined && at >= -options.faultSince;
+    const ran = action;
+    if (action === 'heating' ? temperature > held.low + 0.4 : temperature < held.low - 0.4) action = action === 'heating' ? 'idle' : 'heating';
+    else if (action === 'cooling' ? temperature < held.high - 0.4 : temperature > held.high + 0.4) action = action === 'cooling' ? 'idle' : 'cooling';
+    if (broken && action === 'heating') action = 'idle';
+    since = action === ran ? since + STEP : 0;
+    if (action === 'heating' && (ran !== 'heating' || Math.round(since * 60) % 15 === 0)) {
+      const needed = (held.low - outside - FREE_HEAT) / HOURS_TO_COOL / FURNACE_PER_HOUR + Math.max(0, held.low - temperature - 0.6) * 0.3;
+      effort = FURNACE_STEPS.find((step) => step >= needed) ?? 1;
+    }
+    if (action !== 'heating') effort = 0;
+    temperature += STEP * ((outside + FREE_HEAT - temperature) / HOURS_TO_COOL + effort * FURNACE_PER_HOUR - (action === 'cooling' ? COOLER_PER_HOUR : 0));
+    const fanOn = options.fanSince !== undefined && at >= -options.fanSince;
+    // The fan runs on for two minutes after a call.
+    const runOn = action === 'idle' && since < 2 * STEP && minutes.length > 0;
+    const airflow = action === 'heating' ? airflowOf(effort) : action === 'cooling' ? COOLING_AIRFLOW : fanOn ? FAN_AIRFLOW : runOn ? minutes.at(-1)!.airflow : 0;
+    minutes.push({ at, action: action === 'idle' && fanOn ? 'fan' : action, temperature, effort, airflow });
+  }
+
+  // Stand at the moment nearest to the clock at which the house is doing what the scenario is about, and set the
+  // clock to it.
+  const settled = 12;
+  const landing = options.doing
+    ? minutes
+        .map((minute, n) => ({ minute, n }))
+        .filter(({ minute, n }) => minute.at > -3 && minute.action === options.doing && minutes[n - settled]?.action === options.doing)
+        .sort((a, b) => Math.abs(a.minute.at) - Math.abs(b.minute.at))[0]
+    : { minute: minutes.at(-1)!, n: minutes.length - 1 };
+  if (!landing) throw new Error(`${options.id} is never ${options.doing} near ${options.clock}`);
+  const shift = landing.minute.at;
+  const lived = minutes.slice(0, landing.n + 1).map((minute) => ({ ...minute, ago: Math.max(0, shift - minute.at) }));
+
+  /** Only the moments at which something changed, as Home Assistant records them. */
+  const changes = (read: (minute: (typeof lived)[number]) => [string, Record<string, unknown>?]): Past => {
+    const past: Past = [];
+    let last = '';
+    for (const minute of lived) {
+      const silent = options.silentSince !== undefined && minute.ago <= options.silentSince;
+      const [state, attributes] = silent ? ['unavailable'] : read(minute);
+      const key = JSON.stringify([state, attributes]);
+      if (key !== last) past.push(attributes ? [minute.ago, state, attributes] : [minute.ago, state]);
+      last = key;
+    }
+    return past;
+  };
+
+  const humidity = options.humidity ?? [[0, 38]];
+  const hourly = Array.from({ length: DAYS * 24 }, (_, n) => DAYS * 24 - n - 0.5);
+  return {
+    id: options.id,
+    title: options.title,
+    clock: clockOf(clock + shift),
+    temperatureUnit: '°F',
+    config: {
+      weather: 'weather.home',
+      volume: 15000,
+      ...options.config,
+      systems: [
+        {
+          zones: [{ entity: 'climate.downstairs' }],
+          parts: [
+            { type: 'burner', effort: 'sensor.furnace_output' },
+            { type: 'air_conditioner' },
+            { type: 'fan', airflow: 'sensor.furnace_airflow' },
+            { type: 'filter', remaining: 'sensor.furnace_filter' },
+            ...(options.humidifier ? [{ type: 'humidifier' as const, entity: 'binary_sensor.humidifier' }] : []),
+          ],
+          faults: [{ entity: 'binary_sensor.furnace_lockout', name: 'Furnace locked out' }],
+        },
+      ],
+    },
+    entities: {
+      'climate.downstairs': {
+        attributes: { friendly_name: 'Downstairs', hvac_modes: ['off', 'heat', 'cool', 'heat_cool'], temperature_unit: '°F', supported_features: 387 },
+        past: changes(({ at, ago, action: doing, temperature: t }) => {
+          const { low, high, preset } = heldAt(at);
+          return [
+            'heat_cool',
+            {
+              hvac_action: doing,
+              current_temperature: Math.round(t),
+              current_humidity: Math.round(along(humidity, -ago)),
+              temperature: null,
+              target_temp_low: low,
+              target_temp_high: high,
+              preset_mode: preset,
+              ...(options.schedule.length > 1 && { next_activity_time: changeAfter(at) }),
+            },
+          ];
+        }),
+      },
+      'sensor.furnace_airflow': {
+        attributes: { friendly_name: 'Furnace airflow', unit_of_measurement: 'ft³/min', state_class: 'measurement' },
+        past: changes(({ airflow }) => [String(airflow)]),
+      },
+      'sensor.furnace_output': {
+        attributes: { friendly_name: 'Furnace output', unit_of_measurement: '%', state_class: 'measurement' },
+        past: changes(({ effort: e }) => [String(Math.round(e * 100))]),
+      },
+      'sensor.furnace_filter': sensor('Furnace filter left', '%', [[24, options.filterLeft ?? 70]]),
+      'binary_sensor.furnace_lockout': switched('Furnace lockout', options.faultSince ? [[options.faultSince, 0]] : [], { device_class: 'problem' }),
+      ...(options.humidifier && { 'binary_sensor.humidifier': switched('Humidifier', options.humidifier, { device_class: 'running' }) }),
+      'weather.home': {
+        attributes: { friendly_name: 'Home', temperature_unit: '°F', supported_features: 2 },
+        past: [...hourly, 0].map((ago) => [ago, options.condition, { temperature: Math.round(outsideAt(shift - ago)) }]),
+      },
+      ...options.others,
+    },
+    forecast: {
+      'weather.home': Array.from({ length: 36 }, (_, n) => [n, Math.round(outsideAt(shift + n)), options.condition]),
+    },
+  };
+}

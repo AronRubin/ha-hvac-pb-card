@@ -2,7 +2,7 @@
 
 A dashboard card that explains what your heating and cooling are doing, whether that is normal, and where the heat goes.
 
-**Early work.** So far it shows one sentence about one thermostat. The configuration will still change.
+**Early work.** It covers one ducted furnace and air conditioner so far, and the configuration will still change.
 
 ## Try the demo
 
@@ -28,6 +28,43 @@ weather: weather.home
 systems:
   - zones:
       - entity: climate.living_room
+```
+
+A thermostat is all it needs. Everything else is optional, and what you leave out is left out of the card:
+
+```yaml
+type: custom:hvac-card
+weather: weather.home
+volume: 20000 # of the house, in ft³ or m³ to match the airflow
+rooms:
+  - name: Bedroom
+    temperature: sensor.bedroom_temperature
+    humidity: sensor.bedroom_humidity
+    particles: sensor.bedroom_pm25
+    co2: sensor.bedroom_co2
+outdoor_air:
+  - entity: sensor.outdoor_index
+    scale: us_aqi # or pm25
+openings:
+  - entity: binary_sensor.bedroom_window
+exhaust_fans:
+  - entity: fan.bathroom
+systems:
+  - zones:
+      - entity: climate.living_room
+    parts:
+      - type: burner
+        effort: sensor.furnace_output # percent
+      - type: air_conditioner
+      - type: fan
+        airflow: sensor.furnace_airflow
+      - type: filter
+        remaining: sensor.filter_remaining # percent
+      - type: humidifier
+        entity: binary_sensor.humidifier
+    faults:
+      - entity: binary_sensor.furnace_lockout
+        name: Furnace lockout
 ```
 
 ## Licence
