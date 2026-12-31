@@ -1,0 +1,91 @@
+:root {
+  color-scheme: light dark;
+  --primary-background-color: light-dark(#f4f6f7, #101214);
+  --card-background-color: light-dark(#ffffff, #1c1c1c);
+  --primary-text-color: light-dark(#141414, #e6e6e6);
+  --secondary-text-color: light-dark(#565c60, #a5abaf);
+  --divider-color: light-dark(#d5dadd, #3b4043);
+  --primary-color: light-dark(#0b7fb0, #3fb4e4);
+  --sky: #26364b;
+  --low: #3f5673;
+  --on-sky: #ffffff;
+}
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
+/* The page stands under the same sky as the house. */
+:root[data-weather='freezing'] { --sky: #1d2836; --low: #51647c; }
+:root[data-weather='mild'] { --sky: #79b6e6; --low: #cfe5f4; --on-sky: #10202c; }
+:root[data-weather='hot'] { --sky: #8eb0b5; --low: #e2d9b5; --on-sky: #14232a; }
+:root[data-weather='smoke'] { --sky: #b9a184; --low: #d9c8ae; --on-sky: #2a1e10; }
+
+* { box-sizing: border-box; }
+::selection { color: #fff; background: #0b6d97; }
+body {
+  margin: 0;
+  font: 16px/1.5 Roboto, system-ui, sans-serif;
+  color: var(--primary-text-color);
+  background: var(--primary-background-color);
+}
+body::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: 760px;
+  background: linear-gradient(var(--sky), var(--low) 38%, transparent);
+}
+header, main, .after { width: min(1120px, 100% - 40px); margin-inline: auto; }
+header { padding-top: 20px; color: var(--on-sky); }
+nav { display: flex; align-items: center; gap: 8px 20px; flex-wrap: wrap; font-weight: 500; }
+nav span { flex: 1 1 auto; }
+nav i { font-style: normal; }
+nav a { color: inherit; text-underline-offset: 4px; padding-block: 10px; }
+button {
+  min-height: 44px; padding: 8px 16px; font: inherit; font-size: 15px; font-weight: 500; color: var(--primary-text-color);
+  background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 22px; cursor: pointer;
+}
+nav button { color: inherit; background: none; border-color: currentColor; }
+:is(a, button, pre):focus-visible { outline: 3px solid currentColor; outline-offset: 3px; border-radius: 6px; }
+h1 { margin: 40px 0 8px; font-size: clamp(2.1rem, 5vw, 3.4rem); line-height: 1.08; font-weight: 700; letter-spacing: -0.02em; text-wrap: balance; }
+header p { max-width: 56ch; margin: 0; font-size: 1.125rem; text-wrap: pretty; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 430px; gap: 40px; align-items: start; margin-top: 32px; }
+house-builder { grid-area: 1 / 1; padding: 24px; background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 12px; }
+.show { grid-area: 1 / 2; }
+#stage { display: grid; align-items: start; }
+#stage > hvac-card { grid-area: 1 / 1; min-width: 0; }
+#stage > .coming { opacity: 0; }
+#stage:empty { min-height: 780px; }
+#whole { display: none; }
+.after { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; margin-block: 56px 72px; }
+h2 { margin: 0; font-size: 1.5rem; line-height: 1.2; }
+.after p { max-width: 65ch; color: var(--secondary-text-color); text-wrap: pretty; }
+.after a { color: light-dark(#075f85, #6cc7ee); text-underline-offset: 3px; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; }
+#install h2 { display: flex; align-items: center; min-height: 44px; }
+ol { padding-left: 1.3em; }
+li { margin-block: 10px; }
+li code { overflow-wrap: anywhere; }
+pre {
+  max-height: 460px; margin: 0; padding: 18px 20px; overflow: auto; font: 14px/1.55 'Roboto Mono', ui-monospace, Consolas, monospace;
+  background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 12px; scrollbar-width: thin;
+}
+.unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (min-width: 901px) {
+  /* The card stays in sight while the choices scroll, as far as it fits. */
+  .show { position: sticky; top: 16px; }
+}
+@media (max-width: 900px) {
+  main { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .show { grid-area: auto; justify-self: center; width: min(430px, 100%); position: sticky; top: 8px; z-index: 2; }
+  house-builder { grid-area: auto; padding: 20px 16px; }
+  /* Only the picture stays, so that there is room to choose. */
+  .show:not(.whole) #stage { aspect-ratio: 430 / 318; overflow: hidden; border-radius: 12px; box-shadow: 0 6px 20px rgb(0 0 0 / 28%); }
+  .show.whole { position: static; }
+  #whole { display: block; margin: 8px auto 0; }
+  .after { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 430px) {
+  header, main, .after { width: calc(100% - 24px); }
+  nav i { display: none; }
+}

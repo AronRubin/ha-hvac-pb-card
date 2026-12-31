@@ -3,61 +3,49 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>HVAC card demo</title>
-    <link rel="icon" href="data:," />
-    <style>
-      :root {
-        color-scheme: light dark;
-        --primary-background-color: light-dark(#fafafa, #111111);
-        --card-background-color: light-dark(#ffffff, #1c1c1c);
-        --primary-text-color: light-dark(#141414, #e1e1e1);
-        --secondary-text-color: light-dark(#5e5e5e, #9b9b9b);
-        --divider-color: light-dark(#e0e0e0, #383838);
-      }
-      :root[data-theme='light'] { color-scheme: light; }
-      :root[data-theme='dark'] { color-scheme: dark; }
-      body {
-        margin: 0;
-        padding: 16px;
-        font: 16px/1.5 Roboto, system-ui, sans-serif;
-        color: var(--primary-text-color);
-        background: var(--primary-background-color);
-      }
-      form { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 16px; }
-      select { font: inherit; max-width: 100%; }
-      label { min-width: 0; }
-      #card { flex: none; width: 100%; max-width: var(--card-width, 430px); }
-      #both { display: flex; flex-wrap: wrap; align-items: start; gap: 24px; }
-      #setup { flex: 1 1 320px; min-width: 0; max-width: 520px; }
-      #setup:empty { display: none; }
-    </style>
+    <title>HVAC card for Home Assistant: put your house together</title>
+    <meta name="description" content="A Home Assistant card that draws whatever heats and cools your home, and says whether that is normal. Put a house together and watch the card follow." />
+    <meta property="og:title" content="HVAC card for Home Assistant" />
+    <meta property="og:description" content="Put a house together and watch the card follow." />
+    <meta property="og:image" content="https://raw.githubusercontent.com/AronRubin/ha-hvac-pb-card/main/docs/pictures/social.png" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 16 16 4l14 12-2 2-2-1.700V28H6V16.300L4 18z' fill='%234b3f46'/%3E%3Cpath d='M16 13c1 4 5 5 5 9a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 2 2 2 1-2 0-4 1-7z' fill='%23f58a2c'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="./page.css" />
   </head>
   <body>
-    <form>
-      <label>Scenario <select name="scenario"></select></label>
-      <label>Theme
-        <select name="theme">
-          <option value="auto">Same as this device</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-        </select>
-      </label>
-      <label>Width
-        <select name="width">
-          <option value="344">Phone</option>
-          <option value="430">Column</option>
-          <option value="620">Wide</option>
-        </select>
-      </label>
-      <label>Setup dialog
-        <select name="setup">
-          <option value="">Closed</option>
-          <option value="open">Open</option>
-          <option value="new">Open, for a card just added</option>
-        </select>
-      </label>
-    </form>
-    <div id="both"><div id="setup"></div><div id="card"></div></div>
-    <script type="module" src="./main.ts"></script>
+    <header>
+      <nav aria-label="Project">
+        <span>HVAC card<i> for Home Assistant</i></span>
+        <button id="theme" type="button">Dark theme</button>
+        <a href="https://github.com/AronRubin/ha-hvac-pb-card">GitHub</a>
+      </nav>
+      <h1>Put your house together</h1>
+      <p>One card draws whatever heats and cools a home, and says whether that is normal. Change anything and watch it follow.</p>
+    </header>
+    <main>
+      <section class="show" aria-label="The card">
+        <div id="stage"></div>
+        <button id="whole" type="button" aria-expanded="false">Show the whole card</button>
+        <p id="said" class="unseen" role="status"></p>
+      </section>
+      <house-builder></house-builder>
+    </main>
+    <div class="after">
+      <section aria-labelledby="settings">
+        <div class="head"><h2 id="settings">The settings behind it</h2><button id="copy" type="button">Copy</button></div>
+        <p>In Home Assistant the card finds most of this by itself, and its dialog writes it for you. The entities here are invented.</p>
+        <pre tabindex="0" aria-labelledby="settings"><code id="yaml"></code></pre>
+      </section>
+      <section id="install" aria-labelledby="get">
+        <h2 id="get">Get the card</h2>
+        <ol>
+          <li>In Home Assistant 2026.11 or later, open the Marketplace, then the three dots, and choose <b>Custom repositories</b>.</li>
+          <li>Add <code>https://github.com/AronRubin/ha-hvac-pb-card</code> with the type <b>Dashboard</b>, and download <b>HVAC card</b>.</li>
+          <li>Edit a dashboard and add the card. A thermostat is all it needs.</li>
+        </ol>
+        <p>Read about <a href="https://github.com/AronRubin/ha-hvac-pb-card#readme">what it tells you</a>, <a href="https://github.com/AronRubin/ha-hvac-pb-card/blob/main/docs/settings.md">every setting</a>, or <a href="./homes.html">look through all test homes</a>.</p>
+        <p>Every house on this page is invented, and nothing you choose leaves your browser.</p>
+      </section>
+    </div>
+    <script type="module" src="./builder/main.ts"></script>
   </body>
 </html>

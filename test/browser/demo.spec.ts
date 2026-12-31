@@ -4,7 +4,7 @@ import { scenarios } from '../../demo/scenarios/index.ts';
 const open = async (page: Page, query: string) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto(`/?${query}`);
+  await page.goto(`/homes.html?${query}`);
   const card = page.locator('hvac-card');
   await expect(card.locator('.picture')).toBeVisible();
   await expect(card.getByText('Reading the past')).toHaveCount(0);

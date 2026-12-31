@@ -4,5 +4,9 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   root: 'demo',
   base: './',
-  build: { outDir: '../demo-dist', emptyOutDir: true, target: 'es2022' },
+  build: {
+    outDir: '../demo-dist', emptyOutDir: true, target: 'es2022',
+    // The page for visitors, and the list of every home the tests use.
+    rolldownOptions: { input: ['demo/index.html', 'demo/homes.html'] },
+  },
 });

@@ -26,6 +26,8 @@ export interface HouseOptions {
   humidity?: Keyframes;
   /** How many °F the sun and the people in it keep the house above the weather. More than usual makes it need cooling sooner. */
   freeHeat?: number;
+  /** False for a house that nothing can cool. */
+  cooler?: boolean;
   /** Hours ago that the furnace stopped with a fault. */
   faultSince?: number;
   /** Hours ago that the thermostat went silent. */
@@ -113,6 +115,16 @@ export const sensor = (name: string, unit: string | undefined, past: [hoursAgo: 
  * by minute. The card learns what is usual from that week, so the past has to follow the weather as a real one does.
  */
 export function inventHouse(options: HouseOptions): Scenario {
+  const key = JSON.stringify(options);
+  const played = weeks.get(key) ?? play(options);
+  weeks.set(key, played);
+  return played;
+}
+
+/** Weeks already played, because the same one is asked for again whenever something else about the house changes. */
+const weeks = new Map<string, Scenario>();
+
+function play(options: HouseOptions): Scenario {
   const clock = hoursOf(options.clock);
   const { freeHeat = FREE_HEAT } = options;
   const outsideAt = (h: number) => along(options.outside, h) + options.swing * Math.cos(((clock + h - 15) / 24) * 2 * Math.PI);
@@ -140,7 +152,7 @@ export function inventHouse(options: HouseOptions): Scenario {
     const ran = action;
     if (action === 'heating' ? temperature > held.low + 0.4 : temperature < held.low - 0.4) action = action === 'heating' ? 'idle' : 'heating';
     else if (action === 'cooling' ? temperature < held.high - 0.4 : temperature > held.high + 0.4) action = action === 'cooling' ? 'idle' : 'cooling';
-    if (broken && action === 'heating') action = 'idle';
+    if ((broken && action === 'heating') || (options.cooler === false && action === 'cooling')) action = 'idle';
     since = action === ran ? since + STEP : 0;
     if (action === 'heating' && (ran !== 'heating' || Math.round(since * 60) % 15 === 0)) {
       const needed = (held.low - outside - freeHeat) / HOURS_TO_COOL / FURNACE_PER_HOUR + Math.max(0, held.low - temperature - 0.6) * 0.3;

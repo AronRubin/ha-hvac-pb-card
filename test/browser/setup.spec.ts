@@ -7,7 +7,7 @@ const open = async (page: Page, query: string) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.addInitScript(() => addEventListener('config-changed', (event) => ((window as unknown as { saved: unknown }).saved = (event as CustomEvent<{ config: unknown }>).detail.config)));
-  await page.goto(`/?${query}`);
+  await page.goto(`/homes.html?${query}`);
   const dialog = page.locator('hvac-card-editor');
   await expect(dialog.locator('.section')).toHaveCount(6);
   const section = async (name: string): Promise<Locator> => {
