@@ -27,6 +27,7 @@ export function findingsOf(house: House, air: AirLevels, now: number, formats: F
 }
 
 function faults({ faults: listed, parts, zones }: SystemReadings, formats: Formats): Finding[] {
+  const heater = (['burner', 'electric_heater'] as const).find((kind) => parts.has(kind));
   return listed
     .filter(({ present }) => valueOf(present))
     .map(({ name, present }) => {
@@ -38,7 +39,7 @@ function faults({ faults: listed, parts, zones }: SystemReadings, formats: Forma
         title: `${name}${since}`,
         advice: 'Read the code on the thermostat or the equipment, then call your technician.',
         evidence: `The equipment reports this itself.${temperature === undefined ? '' : ` The house is at ${formats.degrees(temperature)} now.`}`,
-        ...(parts.has('burner') && { about: 'burner' as const }),
+        ...(heater && { about: heater }),
       };
     });
 }

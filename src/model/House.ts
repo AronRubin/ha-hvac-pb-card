@@ -79,7 +79,16 @@ export interface Fault {
 /** Parts that wear out and are replaced. A humidifier's is its pad. */
 export type WearingPart = 'filter' | 'humidifier' | 'uv_lamp' | 'electrostatic_cell';
 
-export type PartKind = 'burner' | 'air_conditioner' | 'fan' | WearingPart;
+/**
+ * What a source's effort can be put in words as: an amount, one of two stages, or nothing. Nothing with one speed, and
+ * nothing when the effort is only assumed.
+ */
+export type Levels = 'amount' | 'stages' | 'none';
+
+/** What can warm the air. A heat pump cools as well. */
+export type HeaterKind = 'burner' | 'electric_heater' | 'heat_pump';
+
+export type PartKind = HeaterKind | 'air_conditioner' | 'fan' | WearingPart;
 
 export interface SystemReadings {
   zones: ZoneReadings[];
@@ -90,11 +99,12 @@ export interface SystemReadings {
   airflows: Series<number>;
   /** The most the fan moves: entered by the owner or typical, raised once more has been seen twice. */
   maxAirflow?: number;
-  /** Each source's own effort, as a share of its maximum. */
+  /** What warms the house, the main one first. */
+  heaters: Heater[];
+  /** The effort of the source that answers the call, as a share of its own maximum. */
   effort: { heat: Reading<number>; cool: Reading<number> };
   efforts: { heat: Series<number>; cool: Series<number> };
-  /** Whether a source's effort is worth a word such as "low": not with one speed, and not when it is only assumed. */
-  hasLevels: { heat: boolean; cool: boolean };
+  levels: { heat: Levels; cool: Levels };
   /** Whether an effort was assumed because the source ran without giving a number. */
   effortsEstimated: { heat: Series<boolean>; cool: Series<boolean> };
   /** Share of its life that each part that wears out has left. A part without a reading is in here as unknown. */
@@ -102,6 +112,16 @@ export interface SystemReadings {
   humidifiers: Switchable[];
   faults: Fault[];
   extras: Extra[];
+}
+
+export interface Heater {
+  kind: HeaterKind;
+  /** Beside a heat pump, any other heater is its backup. */
+  backup: boolean;
+  /** Whether it is the one at work while the system heats. Unknown when there are several and nothing says which. */
+  running: Reading<boolean>;
+  effort: Reading<number>;
+  levels: Levels;
 }
 
 export interface ForecastHour {

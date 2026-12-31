@@ -6,7 +6,7 @@ import type { Drawing } from './strokes.ts';
 
 /** Where each part is touched by its line, from top to bottom, so that no two lines cross. */
 const PLACE: Record<PartKind, readonly [x: number, y: number]> = {
-  humidifier: [147, 146], air_conditioner: [152, 180], burner: [152, 212], fan: [152, 251],
+  humidifier: [147, 146], air_conditioner: [152, 180], heat_pump: [152, 180], burner: [152, 212], electric_heater: [152, 212], fan: [152, 251],
   filter: [158, 272], uv_lamp: [170, 290], electrostatic_cell: [198, 297],
 };
 const ORDER = Object.keys(PLACE) as PartKind[];

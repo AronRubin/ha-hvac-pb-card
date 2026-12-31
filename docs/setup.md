@@ -24,16 +24,40 @@ Carrier was tried on real equipment. The others come from reading the integratio
 
 | Integration | Found by itself | What to know |
 |---|---|---|
-| Carrier, `ha_carrier` | Burner, air conditioner, fan, filter, humidifier, UV lamp, lockouts | Reports effort and airflow |
-| ecobee, `ecobee` | Air conditioner, humidifier, room sensors | Lists the stages that run. The highest counts as full, once a second one was seen or the owner says there are two. Its CO₂ is an estimate and its indoor index has no known scale, so neither is suggested. Its weather has no hourly forecast |
-| Honeywell Total Connect Comfort, `honeywell` | Air conditioner, fan, humidifier | The humidifier says only that it may run. Some models never say whether they heat, and report the fan alone. The card then says that the activity isn't reported |
-| Honeywell Home and Resideo, `lyric` | Air conditioner, fan, room sensors | On, off and which kind of call, without stages |
+| Carrier, `ha_carrier` | Burner, electric heater, heat pump, air conditioner, fan, filter, humidifier, UV lamp, lockouts | Reports airflow, and effort in percent for a furnace or outdoor unit that varies its speed (`IDU Var`, `ODU Var`). Any other unit has no percentage, only a status that names its stage (`IDU Status`, `ODU Status`), and that is used instead. The words a two-stage outdoor unit uses have not been seen on real equipment |
+| ecobee, `ecobee` | Air conditioner or heat pump, humidifier, room sensors | Lists the stages that run. The highest counts as full, once a second one was seen or the owner says there are two. Its CO₂ is an estimate and its indoor index has no known scale, so neither is suggested. Its weather has no hourly forecast |
+| Honeywell Total Connect Comfort, `honeywell` | Air conditioner or heat pump, fan, humidifier | The humidifier says only that it may run. Some models never say whether they heat, and report the fan alone. The card then says that the activity isn't reported |
+| Honeywell Home and Resideo, `lyric` | Air conditioner or heat pump, fan, room sensors | On, off and which kind of call, without stages |
 | Honeywell evohome, `evohome` | Nothing | Never says whether it heats, so the card shows temperatures only. Rooms come before the controller |
-| Trane and American Standard, `nexia` | Air conditioner | Compressor speed |
+| Trane and American Standard, `nexia` | Air conditioner or heat pump | Compressor speed, for a compressor that varies it |
+| Venstar, `venstar` | Air conditioner | One sensor names the active stage, for heating and cooling |
 
-Neither ecobee nor Honeywell says what heats the home, so the dialog asks for the burner. Settings that exist only with a heat pump show that there is one. The card can't draw it yet, and then doesn't tick an air conditioner either.
+Neither ecobee nor Honeywell says what heats the home, so the dialog asks. Settings that exist only with a heat pump show that there is one. It is then ticked instead of an air conditioner, because one unit outdoors does both.
+
+### What heats the home
+
+| Heater | What it covers | Found by itself |
+|---|---|---|
+| Furnace burner | Gas, propane or oil | Carrier |
+| Electric heater | An electric furnace, or heat strips in an air handler | Carrier, with its stage |
+| Heat pump | One unit outdoors that heats and cools | Carrier, ecobee, Honeywell, Trane |
+
+- Beside a heat pump, a burner or electric heater is **Backup heat**, and the first read says when it helps or works alone.
+- With one heater, a call that is answered means that it runs. With several, each needs its own evidence: its own sensor, or ecobee's list of running equipment. Where there is none, both show a question mark, because backup heat costs too much to be guessed.
+- Boilers, radiators, radiant floors and mini-splits can't be drawn yet.
 
 Any other thermostat works from its standard attributes, including an ecobee or Honeywell connected through HomeKit.
+
+### How hard a source works
+
+An air conditioner's effort is that of its compressor, so it comes from the outdoor unit and never from the blower or furnace. Makers say it in different ways, and `EffortScale.ts` reads them all:
+
+| What the sensor gives | Seen with | How it counts |
+|---|---|---|
+| Percent | Variable Carrier units, Trane | As it is |
+| A stage: "low", "high", "Stage 2", `first_stage` | Two-stage Carrier units, Venstar, ecobee on the thermostat itself | The highest is full. The lower of two is estimated at 65% and called low. "Low" proves that there is more, a first stage alone doesn't |
+| An amount: Hz, rpm, W | Daikin, Midea, a power meter on the outdoor unit | A share of the maximum the owner enters. Without it only that it runs. Never suggested, only chosen |
+| "On" and "off" | Single-stage units | Nothing about how hard. The number of speeds then decides |
 
 ## The dialog
 

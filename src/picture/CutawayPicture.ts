@@ -41,7 +41,7 @@ export class CutawayPicture {
     this.#air = new Airflow(facts);
     this.#outdoors = new Outdoors(facts, HEIGHT);
     this.#furnace = new Furnace(facts, this.#air);
-    this.#unit = new OutdoorUnit(facts.mode === 'cool');
+    this.#unit = new OutdoorUnit(facts.outdoorUnit);
     this.#treatment = new AirTreatment(facts);
   }
 
@@ -85,7 +85,7 @@ export class CutawayPicture {
   }
 
   #drawing(): Drawing {
-    const { parts, mode } = this.#facts;
+    const { parts, outdoorUnit: unit } = this.#facts;
     return svg`
       ${this.#outdoors.render()}
       ${this.#heatLeaving()}
@@ -94,8 +94,8 @@ export class CutawayPicture {
       ${this.#structure()}
       ${new HouseWindow(this.#facts).render()}
       ${parts.has('burner') ? this.#burnerPipes() : nothing}
-      ${parts.has('air_conditioner')
-        ? svg`${path(FLUID_LINE, 'var(--copper-lo)', 4.5)}${path(FLUID_LINE, mode === 'cool' ? '#e59a5a' : 'var(--copper)', 3)}
+      ${unit
+        ? svg`${path(FLUID_LINE, 'var(--copper-lo)', 4.5)}${path(FLUID_LINE, unit === 'cooling' || unit === 'heating' ? '#e59a5a' : 'var(--copper)', 3)}
           <g transform="translate(12 224)">${this.#unit.render()}</g>`
         : nothing}
       <g class="only-close">${this.#treatment.render()}</g>
@@ -158,7 +158,7 @@ export class CutawayPicture {
   #burnerPipes(): Drawing {
     return svg`
       ${[191, 226].map((y) => svg`${path(`M108 ${y}H80`, 'var(--part-lo)', 8, { cut: true })}${path(`M108 ${y}H80`, 'var(--pvc)', 5.5, { cut: true })}`)}
-      ${this.#facts.mode === 'heat'
+      ${this.#facts.heaters.get('burner')?.on
         ? [0, 1, 2].map((n) => svg`<circle class="away" style="--dx:-26px;--dy:-22px;--every:3.6s;--late:${-n * 1.2}s" cx="74" cy="189" r=${4 + n} fill="var(--puff)" />`)
         : nothing}`;
   }

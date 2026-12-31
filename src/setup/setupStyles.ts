@@ -408,6 +408,16 @@ export const setupStyles = css`
   .picture .flame {
     fill: #f58a2c;
   }
+  .picture :is(.wire, .turn) {
+    fill: none;
+    stroke: #f58a2c;
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+  .picture .turn-tip {
+    fill: #f58a2c;
+  }
   .picture .card-frame {
     fill: #c79a62;
     stroke: #94703f;

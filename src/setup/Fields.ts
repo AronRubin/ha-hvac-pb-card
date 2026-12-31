@@ -11,6 +11,7 @@ export interface Filter {
   domain: string | string[];
   device_class?: string | string[];
   unit_of_measurement?: string | string[];
+  integration?: string;
 }
 
 export interface EntityOptions {
@@ -39,7 +40,8 @@ const selectorFor = (filter: Filter[], multiple: boolean): object => {
 
 const oneOf = (allowed: string | string[] | undefined, value: unknown) => allowed === undefined || [allowed].flat().includes(String(value));
 const fits = ({ entity_id: id, attributes }: HassEntity, filter: Filter[]) =>
-  filter.some((f) => oneOf(f.domain, id.split('.')[0]) && oneOf(f.device_class, attributes.device_class) && oneOf(f.unit_of_measurement, attributes.unit_of_measurement));
+  // A state does not say which integration it is from. The picker knows, the text box only suggests less.
+  filter.some((f) => !f.integration && oneOf(f.domain, id.split('.')[0]) && oneOf(f.device_class, attributes.device_class) && oneOf(f.unit_of_measurement, attributes.unit_of_measurement));
 
 /** More offers than this are folded away, so that a home full of window sensors stays readable. */
 const OFFERED = 5;

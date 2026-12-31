@@ -7,6 +7,7 @@ const COIL = 'M22 48L50 16L78 48';
 const FLAME = 'M0 0C-8 0 -11 -6 -10 -12C-9 -17 -5 -19 -4.5 -25C-1 -22 0 -18 -.5 -15C1.5 -17 2.5 -22 1 -28C8 -24 11.5 -16 10 -9C9 -3 6 0 0 0Z';
 /** The cabinet and a margin for what glows in it. */
 const GLOW_BOX = [-30, -30, 160, 260] as const;
+const WIRES = [84, 98, 112].map((y) => `M20 ${y}${Array.from({ length: 12 }, (_, n) => `l2.5 ${n % 2 ? 9 : -9}l2.5 0`).join('')}`);
 const FLAME_SIZE = [0.85, 1, 1.15];
 
 /** Air through the furnace and ducts, and the colour it leaves with. Every piece of the cutaway draws it the same way. */
@@ -41,7 +42,7 @@ export class Airflow {
   }
 }
 
-/** The furnace cut open, in a space 100 wide and 200 tall: coil on top, then burner, blower and filter. */
+/** The furnace cut open, in a space 100 wide and 200 tall: coil on top, then burner or electric heater, blower and filter. */
 export class Furnace {
   readonly #facts: FlowFacts;
   readonly #air: Airflow;
@@ -53,7 +54,8 @@ export class Furnace {
 
   defs(): Drawing {
     const { supply } = this.#air;
-    const cooling = this.#facts.mode === 'cool';
+    // The air changes where it meets what heats or cools it: at the coil on top, or lower down.
+    const cooling = this.#facts.mode === 'cool' || (this.#facts.heaters.get('heat_pump')?.on && ![...this.#facts.heaters].some(([kind, { on }]) => on && kind !== 'heat_pump'));
     return svg`
       <linearGradient id="steel"><stop offset="0" stop-color="var(--steel-lo)" /><stop offset=".12" stop-color="var(--steel-hi)" />
         <stop offset=".8" stop-color="var(--steel)" /><stop offset="1" stop-color="var(--steel-lo)" /></linearGradient>
@@ -75,7 +77,8 @@ export class Furnace {
         ? svg`<rect x="6.5" y="6.5" width="87" height="187" rx="3" fill="url(#warming)" opacity=${0.45 + share * 0.35} />
           ${[18, 34, 66, 82].map((x, n) => drift(`M${x} 186V8`, '#fff', 1.6, [16, 38 + n * 5], 30 + share * 90, 0.4))}`
         : nothing}
-      ${parts.has('air_conditioner') ? this.#coil() : nothing}
+      ${parts.has('air_conditioner') || parts.has('heat_pump') ? this.#coil() : nothing}
+      ${parts.has('electric_heater') ? this.#wires() : nothing}
       ${parts.has('burner') ? this.#burner() : nothing}
       ${this.#blower()}
       ${parts.has('filter') ? this.#filter() : nothing}
@@ -84,11 +87,12 @@ export class Furnace {
 
   /** Bent into an A over the air, with copper where the working fluid passes. */
   #coil(): Drawing {
-    const on = this.#facts.mode === 'cool';
+    const warm = !!this.#facts.heaters.get('heat_pump')?.on;
+    const on = this.#facts.mode === 'cool' || warm;
     return svg`
-      ${on ? glow(COIL, { colour: 'cool', width: 26, opacity: 0.55, box: GLOW_BOX }) : nothing}
-      ${path(COIL, on ? 'var(--cool-1)' : 'var(--part-lo)', 15, { cut: true })}
-      ${path(COIL, on ? '#d8efff' : 'var(--part-hi)', 12, { cut: true, dash: '1.5 1.9' })}
+      ${on ? glow(COIL, { colour: warm ? 'warm' : 'cool', width: 26, opacity: 0.55, box: GLOW_BOX }) : nothing}
+      ${path(COIL, warm ? '#c2510f' : on ? 'var(--cool-1)' : 'var(--part-lo)', 15, { cut: true })}
+      ${path(COIL, warm ? '#ffd9bd' : on ? '#d8efff' : 'var(--part-hi)', 12, { cut: true, dash: '1.5 1.9' })}
       ${[0.12, 0.37, 0.62, 0.87].flatMap((t) => [22 + 28 * t, 78 - 28 * t].map((x) =>
         svg`<circle cx=${x} cy=${48 - 32 * t} r="2.4" fill="var(--copper)" stroke="#0004" stroke-width=".6" />`))}
       <rect x="11" y="54" width="78" height="3.5" rx="1.5" fill="var(--part-lo)" />`;
@@ -96,8 +100,8 @@ export class Furnace {
 
   /** A flame under steel tubes. The gas inside them never mixes with the room air outside them. */
   #burner(): Drawing {
-    const { mode, stage, marked } = this.#facts;
-    const on = mode === 'heat';
+    const { heaters, marked } = this.#facts;
+    const { on, stage } = heaters.get('burner') ?? {};
     const faulty = marked?.about === 'burner';
     return svg`
       ${on ? glow(TUBES, { colour: 'warm', width: 24, opacity: 0.75, box: GLOW_BOX }) : nothing}
@@ -109,7 +113,29 @@ export class Furnace {
       <g transform="translate(23 125) scale(${on ? FLAME_SIZE[stage ?? 1]! : faulty ? 0.95 : 0.7})"><g class=${on ? 'flicker' : ''}>
         <path d=${FLAME} fill=${on ? 'url(#flame)' : faulty ? 'var(--fault-mark)' : 'var(--part-lo)'} />
         ${on ? svg`<path d=${FLAME} transform="scale(.52)" fill="#fff1b8" />` : nothing}
-      </g></g>`;
+      </g></g>
+      ${on === undefined ? this.#unsure() : nothing}`;
+  }
+
+  /** Bare wires in the air itself, more of them red the harder it works. There is no flame, and nothing to breathe or vent. */
+  #wires(): Drawing {
+    const { heaters, marked } = this.#facts;
+    const { on, stage } = heaters.get('electric_heater') ?? {};
+    const lit = on ? (stage ?? 2) + 1 : 0;
+    const resting = marked?.about === 'electric_heater' ? 'var(--fault-mark)' : 'var(--part)';
+    return svg`
+      ${lit ? glow(WIRES.slice(-lit).join(''), { colour: 'warm', width: 18, opacity: 0.75, box: GLOW_BOX }) : nothing}
+      ${WIRES.map((d, n) => {
+        const hot = n >= WIRES.length - lit;
+        return svg`${path(d, hot ? '#d9400e' : 'var(--part-lo)', 4.6)}${path(d, hot ? '#ffb14a' : resting, 2.2)}`;
+      })}
+      ${[15, 82].map((x) => svg`<rect x=${x} y="74" width="4.5" height="46" rx="1.5" fill="var(--part-hi)" stroke="var(--part-lo)" stroke-width=".8" />`)}
+      ${on === undefined ? this.#unsure() : nothing}`;
+  }
+
+  /** The system heats, and nothing says whether this heater is the one. */
+  #unsure(): Drawing {
+    return svg`<text x="50" y="112" font-size="40" font-weight="600" text-anchor="middle" style="fill:#fff">?</text>`;
   }
 
   #blower(): Drawing {

@@ -16,10 +16,10 @@ const thermostat = ['climate.downstairs'];
 
 describe('what a thermostat lists in its attributes', () => {
   it.each([
-    ['auxHeat1,fan', 1, undefined], ['auxHeat2,fan', 2, undefined], ['auxHeat1,auxHeat2,fan', 2, undefined], ['compCool2,fan', undefined, 2],
-    ['heatPump,fan', undefined, undefined], ['fan', undefined, undefined], ['', undefined, undefined],
-  ])('reads the stages in "%s"', (equipment_running, heating, cooling) => {
-    expect([stageIn({ equipment_running }, 'heating'), stageIn({ equipment_running }, 'cooling')]).toEqual([heating, cooling]);
+    ['auxHeat1,fan', 1, 0, 0], ['auxHeat2,fan', 2, 0, 0], ['auxHeat1,auxHeat2,fan', 2, 0, 0], ['compCool2,fan', 0, 0, 2],
+    ['heatPump,fan', 0, 1, 0], ['heatPump2,auxHeat1,fan', 1, 2, 0], ['fan', 0, 0, 0], ['', 0, 0, 0], [undefined, undefined, undefined, undefined],
+  ])('reads the stages in "%s"', (equipment_running, ...stages) => {
+    expect((['heating', 'heat pump', 'cooling'] as const).map((call) => stageIn({ equipment_running }, call))).toEqual(stages);
   });
 
   it.each(['none', 'temp', 'hold', 'NoHold', 'HoldUntil', 'PermanentHold', 'TemporaryHold', 'temporary', 'permanent', 'next_transition'])('does not take "%s" for a named setting', (preset_mode) => {
@@ -57,19 +57,20 @@ describe('an ecobee', () => {
     expect(search.outdoorAir).toEqual([]);
   });
 
-  it('is known by its heat pump settings, and then not shown as an air conditioner', () => {
+  it('is known by its heat pump settings, and then not shown as an air conditioner too', () => {
     const scenario = play('ecobee');
     const { heat, parts } = searchIn({ ...scenario, entities: { ...scenario.entities, 'switch.aux': { origin: { platform: 'ecobee', key: 'aux_heat_only', device: 'equipment' }, attributes: {}, past: [[24, 'off']] } } }).equipment(thermostat);
-    expect([heat, parts.map(({ type }) => type)]).toEqual(['heat pump', ['humidifier']]);
+    expect([heat, parts.map(({ type }) => type)]).toEqual(['heat pump', ['heat_pump', 'humidifier']]);
   });
 
   it('has its second stage read as full and its first as an estimate', async () => {
-    const { house, now } = await tell('ecobee');
-    const { effort, efforts, effortsEstimated, hasLevels, zones } = house.systems[0]!;
+    const { house, now, story } = await tell('ecobee');
+    const { effort, efforts, effortsEstimated, levels, zones } = house.systems[0]!;
     const running = [...efforts.heat.points].filter(({ value }) => value !== undefined);
     expect(new Set(running.map(({ value }) => value))).toEqual(new Set([0.65, 1]));
     for (const { at, value } of running) expect(effortsEstimated.heat.at(at)).toBe(value !== 1);
-    expect(hasLevels).toEqual({ heat: true, cool: false });
+    expect(levels).toEqual({ heat: 'stages', cool: 'none' });
+    expect(story.firstRead.headline).toBe(valueOf(effort.heat) === 1 ? 'Heating, high' : 'Heating, low');
     expect(valueOf(effort.heat)).toBe(efforts.heat.at(now));
     expect(zones[0]!.preset).toBeUndefined();
   });
@@ -81,7 +82,7 @@ describe('an ecobee', () => {
       return { ...scenario, entities: { ...scenario.entities, 'climate.downstairs': { ...climate!, past } } };
     };
     const { house, story } = await tell('ecobee', once);
-    expect([house.systems[0]!.effort.heat.mark, house.systems[0]!.hasLevels.heat, story.firstRead.headline]).toEqual(['unknown', false, 'Heating']);
+    expect([house.systems[0]!.effort.heat.mark, house.systems[0]!.levels.heat, story.firstRead.headline]).toEqual(['unknown', 'none', 'Heating']);
   });
 });
 
@@ -124,6 +125,32 @@ describe('a Honeywell', () => {
   it('is believed about its fan when it also says that it heats', () => {
     expect(zone({ hvac_action: 'fan' }, { hvac_action: 'heating' }, {}).activity).toMatchObject({ value: 'fan' });
     expect(zone({ hvac_action: 'fan' }).activity).toMatchObject({ value: 'fan' });
+  });
+});
+
+describe('a two-stage Carrier', () => {
+  it('has its air conditioner work by the outdoor unit’s status, because it has no percentage', () => {
+    const { parts } = searchIn(play('two-stage')).equipment(thermostat);
+    expect(parts).toContainEqual({ type: 'air_conditioner', effort: 'sensor.outdoor_unit' });
+    expect(parts).toContainEqual({ type: 'burner', speeds: 'many', effort: 'sensor.furnace_output' });
+  });
+
+  it('prefers the percentage of a unit that varies its speed', () => {
+    const scenario = play('two-stage');
+    const varies: Scenario['entities'][string] = { origin: { platform: 'ha_carrier', key: 'odu_var', device: 'equipment' }, attributes: { unit_of_measurement: '%' }, past: [[24, '0']] };
+    for (const entities of [{ 'sensor.a': varies, ...scenario.entities }, { ...scenario.entities, 'sensor.z': varies }])
+      expect(searchIn({ ...scenario, entities }).equipment(thermostat).parts).toContainEqual({ type: 'air_conditioner', speeds: 'many', effort: expect.stringMatching(/^sensor\.[az]$/) });
+  });
+
+  it('has its low stage estimated, its high stage read as full, and both named', async () => {
+    const { house, story } = await tell('two-stage');
+    const { efforts, effortsEstimated, levels } = house.systems[0]!;
+    const running = efforts.cool.points.filter(({ value }) => value !== undefined);
+    expect(new Set(running.map(({ value }) => value))).toEqual(new Set([0.65, 1]));
+    for (const { at, value } of running) expect(effortsEstimated.cool.at(at)).toBe(value !== 1);
+    expect(levels.cool).toBe('stages');
+    expect(story.firstRead.headline).toBe('Cooling, high');
+    expect(story.parts.find(({ kind }) => kind === 'air_conditioner')!.says).toBe('On high');
   });
 });
 

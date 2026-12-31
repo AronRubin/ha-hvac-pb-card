@@ -1,12 +1,16 @@
 import { nothing, svg } from 'lit';
+import type { FlowFacts } from '../FlowFacts.ts';
 import { drift, halo, softGradient, type Drawing } from './strokes.ts';
 
-/** The air conditioner's outdoor unit, 64 wide and 60 tall. While it runs, the heat taken from the rooms rises from it. */
+/**
+ * The outdoor unit of an air conditioner or heat pump, 64 wide and 60 tall. While it cools, the heat taken from the rooms
+ * rises from it. While it heats, it takes heat in from the air around it.
+ */
 export class OutdoorUnit {
-  readonly #on: boolean;
+  readonly #doing: FlowFacts['outdoorUnit'];
 
-  constructor(on: boolean) {
-    this.#on = on;
+  constructor(doing: FlowFacts['outdoorUnit']) {
+    this.#doing = doing;
   }
 
   defs(): Drawing {
@@ -14,9 +18,17 @@ export class OutdoorUnit {
   }
 
   render(): Drawing {
-    const on = this.#on;
+    const doing = this.#doing;
+    // The fan stands still during a defrost, so that the coil gets warm enough to melt the frost.
+    const on = doing === 'cooling' || doing === 'heating';
     return svg`
-      ${on
+      ${doing === 'heating'
+        ? [16, 32, 48].map((x, n) => drift(`M${x} -36C${x + 5} -22 ${x - 5} -14 ${x} -2`, 'var(--heat)', 2.4, [12, 22 + n * 4], 24, 0.8))
+        : nothing}
+      ${doing === 'defrosting'
+        ? [0, 1, 2].map((n) => svg`<circle class="away" style="--dx:4px;--dy:-30px;--every:3.6s;--late:${-n * 1.2}s" cx=${20 + n * 12} cy="-4" r=${4 + n} fill="var(--puff)" />`)
+        : nothing}
+      ${doing === 'cooling'
         ? svg`${halo('rejected', 32, -6, 50, 27, 0.75)}
           ${[16, 32, 48].map((x, n) => drift(`M${x} -2C${x - 5} -14 ${x + 5} -22 ${x} -36`, 'var(--heat)', 2.4, [12, 22 + n * 4], 24, 0.8))}`
         : nothing}
@@ -28,6 +40,7 @@ export class OutdoorUnit {
       <g class=${on ? 'spin' : ''} style="--every:.9s"><circle cx="24" cy="29" r="18" fill="transparent" />
         ${[0, 120, 240].map((turn) => svg`<path transform="translate(24 29) rotate(${turn})" d="M0 0C12 -2 13 -15 2 -17C-3 -12 0 -6 0 0Z" fill="var(--part-hi)" />`)}
         <circle cx="24" cy="29" r="4" fill="var(--part)" /></g>
+      ${doing === 'unknown' ? svg`<text x="24" y="40" font-size="32" font-weight="600" text-anchor="middle" style="fill:#fff">?</text>` : nothing}
       ${[7, 13].map((r) => svg`<circle cx="24" cy="29" r=${r} fill="none" stroke="var(--steel-lo)" stroke-width=".8" opacity=".7" />`)}`;
   }
 }

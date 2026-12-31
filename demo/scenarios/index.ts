@@ -2,7 +2,8 @@ import { inventHouse, type Held, type HouseOptions } from './InventedHouse.ts';
 import { around } from './rooms.ts';
 import type { Scenario } from './Scenario.ts';
 import { crowd } from './crowd.ts';
-import { ecobee, honeywell } from './otherThermostats.ts';
+import { electricFurnace, heatPump } from './otherHeaters.ts';
+import { ecobee, honeywell, twoStage } from './otherThermostats.ts';
 
 /** A scenario in the list. Its week is only played when someone asks for it, because that takes a moment. */
 export interface ListedScenario {
@@ -83,6 +84,9 @@ export const scenarios: ListedScenario[] = [
   }),
   invented({ ...winter, id: 'no-air-sensors', title: 'No air sensors', clock: '19:30', outside: winterWeek(33), doing: 'heating', filterLeft: 85 }),
   { id: 'busy-home', title: 'A busy home, to set up', play: () => crowd(inventHouse({ ...winter, id: 'busy-home', title: 'A busy home, to set up', clock: '19:30', outside: winterWeek(33), doing: 'heating', wear: { humidifier: 35, uv_lamp: 64 }, ...around(evenRooms) })) },
+  { id: 'two-stage', title: 'A two-stage air conditioner', play: () => twoStage(inventHouse({ id: 'two-stage', title: 'A two-stage air conditioner', clock: '16:10', condition: 'sunny', swing: 11, schedule: steady, outside: summerWeek(83), doing: 'cooling', ...around({ living: 77, bedroom: 77, study: 78 }) })) },
+  { id: 'heat-pump', title: 'A heat pump with backup heat', play: () => heatPump(ecobee(inventHouse({ ...winter, id: 'heat-pump', title: 'A heat pump with backup heat', clock: '06:40', outside: winterWeek(24), doing: 'heating' }))) },
+  { id: 'electric-furnace', title: 'An electric furnace', play: () => electricFurnace(inventHouse({ ...winter, id: 'electric-furnace', title: 'An electric furnace', clock: '19:30', outside: winterWeek(33), doing: 'heating' })) },
   { id: 'ecobee', title: 'An ecobee with room sensors', play: () => ecobee(inventHouse({ ...winter, id: 'ecobee', title: 'An ecobee with room sensors', clock: '06:40', outside: winterWeek(30), doing: 'heating' })) },
   { id: 'honeywell', title: 'A Honeywell thermostat', play: () => honeywell(inventHouse({ ...winter, id: 'honeywell', title: 'A Honeywell thermostat', clock: '19:30', outside: winterWeek(33), doing: 'heating' })) },
   { id: bare.id, title: bare.title, play: () => bare },

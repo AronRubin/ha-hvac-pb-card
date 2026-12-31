@@ -1,5 +1,5 @@
 import type { Formats } from '../Formats.ts';
-import type { PartKind, SystemReadings, WearingPart } from '../model/House.ts';
+import type { Levels, PartKind, SystemReadings, WearingPart } from '../model/House.ts';
 import { airflowUnit, valueOf, type Reading } from '../model/Reading.ts';
 import type { Activity } from '../model/ZoneReadings.ts';
 import type { Finding } from './Findings.ts';
@@ -20,7 +20,7 @@ export const DUE = 0.1;
 const MOVING = 0.05;
 
 const NAME: Record<PartKind, string> = {
-  burner: 'Burner', air_conditioner: 'Cooling coil', fan: 'Blower', filter: 'Filter',
+  burner: 'Burner', electric_heater: 'Electric heater', heat_pump: 'Heat pump', air_conditioner: 'Cooling coil', fan: 'Blower', filter: 'Filter',
   humidifier: 'Humidifier', uv_lamp: 'UV lamp', electrostatic_cell: 'Electrostatic cell',
 };
 
@@ -31,10 +31,15 @@ export function partsOf(system: SystemReadings, activity: Activity | undefined, 
     const about = { kind, name: NAME[kind] };
     if (kind === faulty) return { ...about, says: 'Fault', state: 'fault' };
     switch (kind) {
+      case 'heat_pump':
+        if (activity === 'defrosting') return { ...about, says: 'Defrosting', state: 'working' };
+        if (activity === 'cooling') return { ...about, ...source(activity, 'cooling', system.effort.cool, system.levels.cool) };
+        return { ...about, ...heater(system, kind, activity) };
       case 'burner':
-        return { ...about, ...source(activity, 'heating', system.effort.heat, system.hasLevels.heat) };
+      case 'electric_heater':
+        return { ...about, ...heater(system, kind, activity) };
       case 'air_conditioner':
-        return { ...about, ...source(activity, 'cooling', system.effort.cool, system.hasLevels.cool) };
+        return { ...about, ...source(activity, 'cooling', system.effort.cool, system.levels.cool) };
       case 'fan':
         return { ...about, ...fan(system, activity, formats) };
       default:
@@ -48,11 +53,22 @@ type Said = Pick<PartStatus, 'says' | 'state'>;
 const SILENT: Said = { says: 'Not reporting', state: 'unknown' };
 const RESTING: Said = { says: 'Resting', state: 'resting' };
 
-function source(activity: Activity | undefined, when: Activity, effort: Reading<number>, hasLevels: boolean): Said {
+/** With several heaters, one that nothing is known about is neither called working nor resting. */
+function heater({ heaters }: SystemReadings, kind: PartKind, activity: Activity | undefined): Said & { name?: string } {
+  const { backup, running, effort, levels } = heaters.find((one) => one.kind === kind)!;
+  const name = backup ? { name: 'Backup heat' } : {};
+  if (activity !== undefined && activity !== 'heating' && activity !== 'defrosting') return { ...name, ...RESTING };
+  const runs = activity === undefined ? undefined : valueOf(running);
+  if (runs === undefined) return { ...name, ...SILENT };
+  return { ...name, ...(runs ? source('heating', 'heating', effort, levels) : RESTING) };
+}
+
+function source(activity: Activity | undefined, when: Activity, effort: Reading<number>, levels: Levels): Said {
   if (activity === undefined) return SILENT;
   if (activity !== when) return RESTING;
   const share = valueOf(effort);
-  if (share === undefined || !hasLevels) return { says: 'Working', state: 'working' };
+  if (share === undefined || levels === 'none') return { says: 'Working', state: 'working' };
+  if (levels === 'stages') return { says: share < 1 ? 'On low' : 'On high', state: 'working' };
   return { says: `${effort.mark === 'estimated' ? 'about ' : ''}${Math.round(share * 100)}%`, state: 'working' };
 }
 

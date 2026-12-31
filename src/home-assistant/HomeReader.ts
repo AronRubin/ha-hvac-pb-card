@@ -1,11 +1,12 @@
 import { isKnownPart, sensorsOf, type HouseDescription, type NamedEntity, type PartConfig, type RoomConfig, type SourceConfig, type SystemConfig, type WearingPartConfig } from '../HvacCardConfig.ts';
-import type { Extra, ForecastHour, House, Room, Switchable, SystemReadings, WearingPart, WeatherReadings } from '../model/House.ts';
-import { UNKNOWN, type Reading } from '../model/Reading.ts';
+import type { Extra, ForecastHour, Heater, HeaterKind, House, Levels, Room, Switchable, SystemReadings, WearingPart, WeatherReadings } from '../model/House.ts';
+import { UNKNOWN, valueOf, type Reading } from '../model/Reading.ts';
 import { Series } from '../model/Series.ts';
 import { TYPICAL, volumeOf } from '../model/Typical.ts';
 import type { Activity, Target, ZoneReadings } from '../model/ZoneReadings.ts';
+import { EffortScale, numberOf, seenTwice } from './EffortScale.ts';
 import { PastStates } from './PastStates.ts';
-import { presetIn, stageIn } from './ThermostatAttributes.ts';
+import { presetIn } from './ThermostatAttributes.ts';
 import type { EntityMoment, HassEntity, HomeAssistant } from './types.ts';
 
 const ACTIVITY: Record<string, Activity | undefined> = {
@@ -54,7 +55,7 @@ export class HomeReader {
       attributes: present([config.weather, ...config.systems.flatMap(({ zones }) => zones.map(({ entity }) => entity))]),
       states: present(
         parts.flatMap((part) => {
-          if (part.type === 'burner' || part.type === 'air_conditioner') return [part.effort];
+          if (isSource(part)) return [part.effort];
           return part.type === 'fan' ? [part.airflow] : [];
         }),
       ),
@@ -178,11 +179,11 @@ export class HomeReader {
     const airflows = fan?.airflow ? this.#series(fan.airflow, numberIn) : new Series<number>([]);
     const airflow: Reading<number> = fan?.airflow ? this.#number(fan.airflow) : UNKNOWN;
     const assumed = fan?.airflow ? TYPICAL.airflow[String(this.#hass.states[fan.airflow]?.attributes.unit_of_measurement)] : undefined;
-    const maxAirflow = Math.max(fan?.max_airflow ?? assumed ?? 0, seenTwice(airflows)) || undefined;
-    const source = (kind: SourceConfig['type']) => parts.filter(isSource).find(({ type }) => type === kind);
-    const [burner, cooler] = [source('burner'), source('air_conditioner')];
-    const heat = this.#effort(burner, zones[0]!, 'heating');
-    const cool = this.#effort(cooler, zones[0]!, 'cooling');
+    const maxAirflow = Math.max(fan?.max_airflow ?? assumed ?? 0, seenTwice(airflows.points.map(({ value = 0 }) => value))) || undefined;
+    const sources = parts.filter(isSource);
+    const pump = sources.find(({ type }) => type === 'heat_pump');
+    const cool = this.#effort(sources.find(({ type }) => type === 'air_conditioner') ?? pump, zones[0]!, 'cooling');
+    const { heaters, ...heat } = this.#heat([...(pump ? [pump] : []), ...sources.filter(isOtherHeater)], zones[0]!);
     return {
       zones,
       parts: new Set(parts.map(({ type }) => type)),
@@ -190,9 +191,10 @@ export class HomeReader {
       airflow,
       airflows,
       ...(maxAirflow !== undefined && { maxAirflow }),
+      heaters,
       effort: { heat: heat.now, cool: cool.now },
       efforts: { heat: heat.past, cool: cool.past },
-      hasLevels: { heat: heat.hasLevels, cool: cool.hasLevels },
+      levels: { heat: heat.levels, cool: cool.levels },
       effortsEstimated: { heat: heat.estimated, cool: cool.estimated },
       lives: new Map(
         parts.filter(wearsOut).map(({ type, remaining }): [WearingPart, Reading<number>] => [
@@ -209,45 +211,68 @@ export class HomeReader {
     };
   }
 
+  /** Everything that warms the house, the main one first, and the effort of whichever is at work. */
+  #heat(sources: SourceConfig[], zone: ZoneReadings) {
+    const each = sources.map((source) => ({ source, ...this.#effort(source, zone, 'heating') }));
+    const [main] = each;
+    const several = each.length > 1;
+    const { activity } = zone;
+    const heaters = each.map(({ source, now, levels, runs }): Heater => {
+      // With a single heater, a call that is answered means that it runs.
+      const warms = activity.mark !== 'unknown' && (activity.value === 'heating' || activity.value === 'defrosting');
+      const running: Reading<boolean> = !warms ? UNKNOWN : several ? runs : { ...activity, value: true };
+      return {
+        kind: source.type as HeaterKind, backup: source.type !== 'heat_pump' && main!.source.type === 'heat_pump',
+        running, levels, effort: valueOf(running) ? now : UNKNOWN,
+      };
+    });
+    if (!main) return { heaters, ...this.#effort(undefined, zone, 'heating') };
+    if (!several) return { heaters, ...main };
+    const at = heaters.findIndex(({ running }) => valueOf(running));
+    const moments = [...new Set(each.flatMap(({ ran }) => ran.points.map((point) => point.at)))].sort((a, b) => a - b);
+    const leading = new Series(moments.map((time) => ({ at: time, value: Math.max(0, each.findIndex(({ ran }) => ran.at(time))) })));
+    const led = <T>(own: (one: (typeof each)[number]) => Series<T>): Series<T> =>
+      each.slice(1).reduce((all, one, n) => leading.with(own(one), (who, value) => (who === n + 1 ? { value } : undefined)).with(all, (mine, rest) => (mine ? mine.value : rest)), own(main));
+    return { heaters, now: heaters[at]?.effort ?? UNKNOWN, levels: (each[at] ?? main).levels, past: led(({ past }) => past), estimated: led(({ estimated }) => estimated) };
+  }
+
   /**
    * A source's effort while it is the one answering the call. Some equipment gives no number at its lowest
    * setting, and most gives none at all. How many speeds it has then says what to assume, and the reading is
    * marked estimated. With a single speed there is nothing to estimate: it runs at full or not at all.
-   * Where the thermostat lists its stages, the highest is full and a lower one is estimated.
+   * The highest stage is full and a lower one is estimated, see EffortScale.
    */
   #effort(source: SourceConfig | undefined, zone: ZoneReadings, when: 'heating' | 'cooling') {
-    const nothing = { now: UNKNOWN as Reading<number>, past: new Series<number>([]), estimated: new Series<boolean>([]), hasLevels: false };
+    const nothing = { now: UNKNOWN as Reading<number>, past: new Series<number>([]), estimated: new Series<boolean>([]), levels: 'none' as Levels, runs: UNKNOWN as Reading<boolean>, ran: new Series<boolean>([]) };
     if (!source) return nothing;
-    const full = source.effort ? undefined : this.#fullStage(zone.id, when, source.speeds);
-    const speeds = source.speeds ?? (full && 'two');
-    const hasLevels = speeds !== 'one' && (source.effort ?? source.effort_when_unreported ?? full) !== undefined;
-    const atFull = ({ attributes }: Moment) => ((stageIn(attributes, when) ?? 0) >= full! ? 100 : undefined);
+    const { activity } = zone;
+    const answering = activity.mark !== 'unknown' && activity.value === when;
+    const from = source.effort ?? zone.id;
+    const live = this.#hass.states[from];
+    const scale = new EffortScale(source, when, live?.attributes.unit_of_measurement, [
+      ...this.#past.of(from).filter(({ at }) => zone.activities.at(at) === when),
+      ...(live && answering ? [live] : []),
+    ]);
+    const { speeds, levels } = scale;
     const assumed = share(source.effort_when_unreported) ?? (speeds && TYPICAL.effort[speeds]);
     const mark = speeds === 'one' && source.effort_when_unreported === undefined ? 'known' : 'estimated';
-    const reported = source.effort ? this.#series(source.effort, numberIn) : full ? this.#series(zone.id, atFull) : new Series<number>([]);
-    const past = zone.activities.with(reported, (activity, percent) =>
-      activity !== when ? undefined : percent ? Math.min(1, percent / 100) : assumed,
+    const guessed = (value: number) => scale.guesses && value < 1;
+    const reported = this.#series(from, (moment) => scale.shareIn(moment));
+    const past = zone.activities.with(reported, (doing, value) => (doing === when ? (value ?? assumed) : undefined));
+    const estimated = zone.activities.with(reported, (doing, value) =>
+      doing === when && (value === undefined ? assumed !== undefined && mark === 'estimated' : guessed(value)),
     );
-    const estimated = zone.activities.with(reported, (activity, percent) => activity === when && !percent && assumed !== undefined && mark === 'estimated');
-    const { activity } = zone;
-    if (activity.mark === 'unknown' || activity.value !== when) return { ...nothing, past, estimated, hasLevels };
-    const live: Reading<number> = source.effort ? this.#read(source.effort, numberIn) : full ? this.#read(zone.id, atFull) : UNKNOWN;
+    const runs = this.#read(from, (moment) => scale.runsIn(moment));
+    const ran = zone.activities.with(this.#series(from, (moment) => scale.runsIn(moment)), (doing, value) => (doing === when ? value : undefined));
+    if (!answering) return { ...nothing, past, estimated, levels, runs, ran };
+    const said = this.#read(from, (moment) => scale.shareIn(moment));
     const now: Reading<number> =
-      live.mark !== 'unknown' && live.value > 0
-        ? { ...live, value: Math.min(1, live.value / 100) }
+      said.mark !== 'unknown'
+        ? { ...said, ...(guessed(said.value) && { mark: 'estimated' as const }) }
         : assumed !== undefined
           ? { mark, value: assumed, updatedAt: activity.updatedAt }
           : UNKNOWN;
-    return { now, past, estimated, hasLevels };
-  }
-
-  /** The stage that means full. With only a first stage ever seen, nothing says whether there is a second. */
-  #fullStage(thermostat: string, when: 'heating' | 'cooling', speeds: SourceConfig['speeds']): number | undefined {
-    if (speeds === 'one' || speeds === 'many') return undefined;
-    const now = this.#hass.states[thermostat];
-    const seen = [...this.#past.of(thermostat), ...(now ? [now] : [])].map(({ attributes }) => stageIn(attributes, when) ?? 0);
-    const highest = Math.max(0, ...seen);
-    return highest >= 2 ? highest : highest && speeds === 'two' ? 2 : undefined;
+    return { now, past, estimated, levels, runs, ran };
   }
 
   #room({ name, extras, ...sensors }: RoomConfig): Room {
@@ -368,17 +393,9 @@ const inWords = (type: string): string => type.charAt(0).toUpperCase() + type.sl
 const average = (values: number[]): number => values.reduce((sum, value) => sum + value, 0) / values.length;
 const highest = (values: number[]): number => Math.max(...values);
 
-/** The highest value that was reached more than once, so that one false reading does not set a scale. */
-const seenTwice = ({ points }: Series<number>): number => {
-  let [first, second] = [0, 0];
-  for (const { value = 0 } of points) {
-    if (value > first) [first, second] = [value, first];
-    else if (value > second) second = value;
-  }
-  return second;
-};
-
-const isSource = (part: PartConfig): part is SourceConfig => part.type === 'burner' || part.type === 'air_conditioner';
+const SOURCES: ReadonlySet<string> = new Set<SourceConfig['type']>(['burner', 'electric_heater', 'heat_pump', 'air_conditioner']);
+const isSource = (part: PartConfig): part is SourceConfig => SOURCES.has(part.type);
+const isOtherHeater = ({ type }: SourceConfig): boolean => type === 'burner' || type === 'electric_heater';
 
 const WEARING: ReadonlySet<string> = new Set<WearingPart>(['filter', 'humidifier', 'uv_lamp', 'electrostatic_cell']);
 const wearsOut = (part: PartConfig): part is WearingPartConfig => WEARING.has(part.type);
@@ -394,10 +411,7 @@ const isReporting = ({ state }: { state: string }): boolean => state !== 'unavai
 const activityIn = ({ attributes: { hvac_action: action } }: Moment): Activity | undefined =>
   typeof action === 'string' ? ACTIVITY[action] : undefined;
 
-const numberIn = ({ state }: Moment): number | undefined => {
-  const value = state.trim() === '' ? Number.NaN : Number(state);
-  return Number.isFinite(value) ? value : undefined;
-};
+const numberIn = ({ state }: Moment): number | undefined => numberOf(state);
 
 const share = (percent: number | undefined): number | undefined =>
   percent === undefined ? undefined : Math.max(0, Math.min(1, percent / 100));

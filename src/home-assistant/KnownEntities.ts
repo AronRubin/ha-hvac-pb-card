@@ -3,13 +3,17 @@ import type { EntityEntry } from './types.ts';
 
 /** What an integration's entity is to the card. */
 export type Place =
-  | { part: 'burner' | 'air_conditioner'; as?: 'effort'; speeds?: Speeds }
+  | { part: 'burner' | 'electric_heater' | 'air_conditioner'; as?: 'effort'; speeds?: Speeds }
   | { part: 'fan'; as: 'airflow' }
   | { part: 'filter' | 'uv_lamp' | 'electrostatic_cell'; as: 'remaining' }
   | { part: 'humidifier'; as?: 'entity' | 'remaining' }
+  /** Names the stage of a source, on or off included. Used where the home has that source and nothing says more. */
+  | { stageOf: readonly ('burner' | 'air_conditioner')[] }
   | { fault: string }
   /** Exists only where the thermostat runs a heat pump. */
-  | { heatPump: true };
+  | { heatPump: true }
+  /** A setting whose choices name what can heat, such as "electric heat only". */
+  | { heatersIn: 'options' };
 
 interface Integration {
   /** Whether this table has been tried on real equipment. The others come from reading the integration's source. */
@@ -33,12 +37,17 @@ interface Integration {
  */
 export const EQUIPMENT: Record<string, Integration | undefined> = {
   // github.com/dahlb/ha_carrier, 3.7.5. `idu_var` and `odu_var` exist only for equipment that varies its speed.
+  // Any other unit says "low", "high", "Stage 2" or "on" in its status.
   ha_carrier: {
     tested: true,
     places: {
       burner: { part: 'burner' },
       idu_var: { part: 'burner', as: 'effort', speeds: 'many' },
       odu_var: { part: 'air_conditioner', as: 'effort', speeds: 'many' },
+      idu_status: { stageOf: ['burner'] },
+      odu_status: { stageOf: ['air_conditioner'] },
+      electric_heat_stage: { part: 'electric_heater', as: 'effort' },
+      heat_source: { heatersIn: 'options' },
       airflow: { part: 'fan', as: 'airflow' },
       filter_remaining: { part: 'filter', as: 'remaining' },
       humidifier_running: { part: 'humidifier', as: 'entity' },
@@ -77,8 +86,10 @@ export const EQUIPMENT: Record<string, Integration | undefined> = {
   // Home Assistant's own, for Trane and American Standard. The speed exists only for a variable compressor.
   nexia: {
     tested: false,
-    places: { current_compressor_speed: { part: 'air_conditioner', as: 'effort', speeds: 'many' } },
+    places: { current_compressor_speed: { part: 'air_conditioner', as: 'effort', speeds: 'many' }, emergency_heat: { heatPump: true } },
   },
+  // Home Assistant's own. One sensor names the stage for heating and cooling.
+  venstar: { tested: false, places: { active_stage: { stageOf: ['burner', 'air_conditioner'] } } },
 };
 
 /** Integrations that put a car's climate control in the same list as thermostats. */

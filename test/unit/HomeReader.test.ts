@@ -86,14 +86,14 @@ describe('HomeReader.house', () => {
   };
 
   it.each([
-    ['one', { mark: 'known', value: 1 }, false],
-    ['two', { mark: 'estimated', value: 0.65 }, false],
-    ['many', { mark: 'estimated', value: 0.4 }, false],
-    [undefined, { mark: 'unknown' }, false],
-  ])('assumes an effort from %s speeds, and never puts it in words', (speeds, effort, words) => {
+    ['one', { mark: 'known', value: 1 }],
+    ['two', { mark: 'estimated', value: 0.65 }],
+    ['many', { mark: 'estimated', value: 0.4 }],
+    [undefined, { mark: 'unknown' }],
+  ])('assumes an effort from %s speeds, and never puts it in words', (speeds, effort) => {
     const [system] = house({ 'climate.a': heating }, { system: { parts: [{ type: 'burner', ...(speeds && { speeds }) }] } }).systems;
     expect(system!.effort.heat).toMatchObject(effort);
-    expect(system!.hasLevels.heat).toBe(words);
+    expect(system!.levels.heat).toBe('none');
   });
 
   it('averages the temperature of several sensors in a room, and takes the worst of their particles', () => {

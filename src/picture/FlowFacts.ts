@@ -57,6 +57,10 @@ export class FlowFacts {
   readonly humidifying: boolean;
   /** Which source is at work. Undefined while resting, and while nothing is known. */
   readonly mode?: 'heat' | 'cool';
+  /** Whether each heater is at work, and how hard. `on` is missing while the system heats and nothing says which one does. */
+  readonly heaters: ReadonlyMap<PartKind, { on?: boolean; stage?: Stage }>;
+  /** What the unit outdoors does, if there is one. A heat pump takes heat in there while it heats. */
+  readonly outdoorUnit?: 'cooling' | 'heating' | 'defrosting' | 'resting' | 'unknown';
   /** True when the thermostat says nothing, so the picture must not look at rest. */
   readonly silent: boolean;
   /** Whether air goes round. Undefined when unknown. */
@@ -94,6 +98,17 @@ export class FlowFacts {
     this.humidifying = system.humidifiers.some(({ running }) => valueOf(running));
     this.silent = system.zones[0]!.activity.mark === 'unknown';
     if (activity === 'heating' || activity === 'cooling') this.mode = activity === 'heating' ? 'heat' : 'cool';
+
+    const heats = activity === 'heating' || activity === 'defrosting';
+    this.heaters = new Map(system.heaters.map(({ kind, running, effort }) => {
+      const on = heats ? valueOf(running) : false;
+      const share = on ? valueOf(effort) : undefined;
+      return [kind, { ...(on !== undefined && { on }), ...(share !== undefined && { stage: stageOf(share) }) }];
+    }));
+    const pump = this.heaters.get('heat_pump');
+    if (pump || system.parts.has('air_conditioner'))
+      this.outdoorUnit = this.mode === 'cool' ? 'cooling' : !pump ? 'resting'
+        : activity === 'defrosting' ? 'defrosting' : pump.on ? 'heating' : pump.on === undefined ? 'unknown' : 'resting';
 
     const airflow = valueOf(system.airflow);
     if (airflow !== undefined && system.maxAirflow) {

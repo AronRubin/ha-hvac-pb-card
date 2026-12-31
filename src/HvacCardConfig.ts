@@ -1,4 +1,4 @@
-import type { PartKind, WearingPart } from './model/House.ts';
+import type { HeaterKind, PartKind, WearingPart } from './model/House.ts';
 
 /**
  * What the user's dashboard stores (docs/setup.md). The house is a block of its own, and the look sits beside it
@@ -80,8 +80,11 @@ export type Speeds = 'one' | 'two' | 'many';
 
 /** Something that makes or moves heat. */
 export interface SourceConfig {
-  type: 'burner' | 'air_conditioner';
+  type: HeaterKind | 'air_conditioner';
+  /** A sensor in percent, one that names the stage, or one in any other unit together with `max_effort`. */
   effort?: string;
+  /** What that sensor shows when the source works its hardest, unless it is in percent. */
+  max_effort?: number;
   speeds?: Speeds;
   /** Percent to assume while it runs without giving a number, instead of what its speeds suggest. */
   effort_when_unreported?: number;
@@ -91,7 +94,7 @@ export interface SourceConfig {
 export const VERSION = 1;
 
 /** The parts this card can explain. A stored part of another type is kept, and only named. */
-export const PART_KINDS: readonly PartKind[] = ['burner', 'air_conditioner', 'fan', 'filter', 'humidifier', 'uv_lamp', 'electrostatic_cell'];
+export const PART_KINDS: readonly PartKind[] = ['burner', 'electric_heater', 'heat_pump', 'air_conditioner', 'fan', 'filter', 'humidifier', 'uv_lamp', 'electrostatic_cell'];
 export const isKnownPart = (part: { type: string }): part is PartConfig => (PART_KINDS as readonly string[]).includes(part.type);
 
 const SPEEDS = ['one', 'two', 'many'];
@@ -125,7 +128,7 @@ export function parseConfig(raw: unknown): HvacCardConfig {
       if (typeof part.type !== 'string' || !part.type) throw new Error(`Each part needs a "type", such as ${PART_KINDS.join(', ')}.`);
       if (!isKnownPart({ type: part.type })) continue;
       optionalEntities(part, 'parts', ['effort', 'airflow', 'remaining', 'entity']);
-      optionalNumbers(part, ['effort_when_unreported', 'max_airflow']);
+      optionalNumbers(part, ['effort_when_unreported', 'max_effort', 'max_airflow']);
       if (part.speeds !== undefined && !SPEEDS.includes(String(part.speeds)))
         throw new Error(`"speeds" can be ${SPEEDS.join(', ')}. Leave it out when you don't know.`);
     }

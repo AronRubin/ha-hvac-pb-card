@@ -1,4 +1,4 @@
-import type { HouseDescription, NamedEntity, OutdoorAirConfig, PartConfig, RoomConfig, SystemConfig } from '../HvacCardConfig.ts';
+import { PART_KINDS, type HouseDescription, type NamedEntity, type OutdoorAirConfig, type PartConfig, type RoomConfig, type SystemConfig } from '../HvacCardConfig.ts';
 import { ECHOES, EQUIPMENT, OUTDOOR_AIR, POLLUTANTS, scaleOf, VEHICLES, type Place } from './KnownEntities.ts';
 import type { AreaEntry, DeviceEntry, EntityEntry, HassEntity, HomeAssistant } from './types.ts';
 
@@ -96,12 +96,19 @@ export class HomeSearch {
     const makers = thermostats.map((id) => ({ id, known: EQUIPMENT[this.#entry(id)?.platform ?? ''] }));
     let tested = makers.every(({ known }) => known?.tested !== false);
     let heatPump = false;
+    const stages: { id: string; of: readonly PartConfig['type'][] }[] = [];
     const add = (type: PartConfig['type'], more: object = {}) => parts.set(type, { type, ...parts.get(type), ...more } as PartConfig);
     for (const { entity_id: id, platform = '', translation_key: key = id.split('.')[0]! } of this.#onDevicesOf(thermostats)) {
       const place: Place | undefined = EQUIPMENT[platform]?.places[key];
       if (!place || !this.exists(id)) continue;
       tested &&= EQUIPMENT[platform]!.tested;
       if ('heatPump' in place) heatPump = true;
+      else if ('heatersIn' in place) {
+        const choices = String(this.#hass.states[id]?.attributes[place.heatersIn] ?? '');
+        if (choices.includes('heat pump only')) heatPump = true;
+        if (choices.includes('electric heat only')) add('electric_heater');
+      }
+      else if ('stageOf' in place) stages.push({ id, of: place.stageOf });
       else if ('fault' in place) faults.push({ entity: id, name: place.fault });
       else add(place.part, { ...('speeds' in place && { speeds: place.speeds }), ...(place.as && { [place.as]: id }) });
     }
@@ -110,12 +117,16 @@ export class HomeSearch {
       return Array.isArray(modes) && (wanted.length ? wanted.some((mode) => modes.includes(mode)) : modes.length > 0);
     };
     // A heat pump cools with the same unit it heats with. As an air conditioner it would be shown resting all winter.
-    if (!heatPump && thermostats.some(offers('hvac_modes', 'cool', 'heat_cool'))) add('air_conditioner');
+    if (heatPump) {
+      add('heat_pump', { ...parts.get('air_conditioner'), type: 'heat_pump' });
+      parts.delete('air_conditioner');
+    } else if (thermostats.some(offers('hvac_modes', 'cool', 'heat_cool'))) add('air_conditioner');
     if (makers.some(({ id, known }) => known?.fanModesMeanFan && offers('fan_modes')(id))) add('fan');
+    for (const { id, of } of stages)
+      for (const type of of.map((kind) => (kind === 'air_conditioner' && heatPump ? 'heat_pump' : kind))) if (parts.has(type) && !('effort' in parts.get(type)!)) add(type, { effort: id });
     const heats = thermostats.some(offers('hvac_modes', 'heat', 'heat_cool'));
-    const heat = heatPump ? 'heat pump' : parts.has('burner') ? 'found' : 'not said';
-    const order: PartConfig['type'][] = ['burner', 'air_conditioner', 'fan', 'filter', 'humidifier', 'uv_lamp', 'electrostatic_cell'];
-    return { parts: order.flatMap((type) => parts.get(type) ?? []), faults, tested, ...(heats && { heat }) };
+    const heat = heatPump ? 'heat pump' : parts.has('burner') || parts.has('electric_heater') ? 'found' : 'not said';
+    return { parts: PART_KINDS.flatMap((type) => parts.get(type) ?? []), faults, tested, ...(heats && { heat }) };
   }
 
   /** A system as it starts out: its thermostats, with everything that is certain switched on. */

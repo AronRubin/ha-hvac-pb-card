@@ -81,6 +81,23 @@ export const ecobee = (home: Scenario): Scenario => {
   });
 };
 
+/** A Carrier with a two-stage air conditioner. Its status names the stage: low in the morning, high in the heat of the day. */
+export const twoStage = (home: Scenario): Scenario => {
+  const past = home.entities['climate.downstairs']!.past.map(([ago, , more]): Row => {
+    const hour = (((Number(home.clock.split(':')[0]) - ago) % 24) + 24) % 24;
+    return [ago, more?.hvac_action === 'cooling' ? (hour > 12 && hour < 21 ? 'high' : 'low') : 'off'];
+  });
+  const { house } = home.config;
+  const systems = house.systems.map((system) => ({
+    ...system, parts: (system.parts ?? []).map((part) => (part.type === 'air_conditioner' ? { ...part, effort: 'sensor.outdoor_unit' } : part)),
+  }));
+  return {
+    ...home,
+    config: { house: { ...house, systems } },
+    entities: { ...home.entities, 'sensor.outdoor_unit': { origin: { platform: 'ha_carrier', key: 'odu_status', device: 'equipment' }, attributes: { friendly_name: 'Outdoor unit status' }, past } },
+  };
+};
+
 /**
  * A Honeywell on Total Connect Comfort, with a humidifier that only says it may run.
  * Shapes from Home Assistant 2026.12.4, `components/honeywell`.

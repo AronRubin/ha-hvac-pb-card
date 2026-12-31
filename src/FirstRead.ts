@@ -55,7 +55,12 @@ function headlineOf(system: SystemReadings, findings: Finding[]): string {
     return findings[0]?.kind === 'fault' && activity !== 'fan' ? 'Stopped by a fault' : HEADLINE[activity];
   const call = activity === 'heating' ? 'heat' : 'cool';
   const effort = valueOf(system.effort[call]);
-  return effort === undefined || !system.hasLevels[call] ? HEADLINE[activity] : `${HEADLINE[activity]}, ${LEVEL[stageOf(effort)]}`;
+  if (activity === 'heating' && system.heaters.some(({ backup, running }) => backup && valueOf(running)))
+    return valueOf(system.heaters[0]!.running) === false ? 'Heating on backup heat' : 'Heating with backup heat';
+  const levels = system.levels[call];
+  if (effort === undefined || levels === 'none') return HEADLINE[activity];
+  // The lower of two stages is the low one, whatever share is assumed for it.
+  return `${HEADLINE[activity]}, ${levels === 'stages' ? LEVEL[effort < 1 ? 0 : 1] : LEVEL[stageOf(effort)]}`;
 }
 
 function verdictOf(

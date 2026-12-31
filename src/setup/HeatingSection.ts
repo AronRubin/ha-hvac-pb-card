@@ -1,6 +1,7 @@
 import { html, nothing, type TemplateResult } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import type { Equipment } from '../home-assistant/HomeSearch.ts';
+import { EQUIPMENT } from '../home-assistant/KnownEntities.ts';
 import { isKnownPart, PART_KINDS, type NamedEntity, type PartConfig, type SourceConfig, type SystemConfig } from '../HvacCardConfig.ts';
 import { TYPICAL } from '../model/Typical.ts';
 import type { Draft } from './Draft.ts';
@@ -10,10 +11,18 @@ import { count, inShort, type Section, type Setup } from './Section.ts';
 
 const THERMOSTAT: Filter[] = [{ domain: 'climate' }];
 const PERCENT: Filter[] = [{ domain: 'sensor', unit_of_measurement: '%' }];
+/** A stage often comes from a sensor without a unit or a class, so everything from a known maker's thermostat fits too. */
+const EFFORT: Filter[] = [
+  { domain: 'sensor', unit_of_measurement: ['%', 'Hz', 'rpm', 'W', 'kW', 'A'] },
+  { domain: 'sensor', device_class: 'enum' },
+  ...Object.keys(EQUIPMENT).map((integration) => ({ domain: 'sensor', integration })),
+];
 const AIRFLOW: Filter[] = [{ domain: 'sensor', device_class: 'volume_flow_rate' }, { domain: 'sensor', unit_of_measurement: ['ft³/min', 'm³/h', '%'] }];
 const RUNS: Filter[] = [{ domain: ['binary_sensor', 'humidifier', 'switch', 'fan'] }];
 const PROBLEM: Filter[] = [{ domain: 'binary_sensor' }];
 export const ANYTHING: Filter[] = [{ domain: ['sensor', 'binary_sensor'] }];
+
+const INSTEAD_OF: Partial<Record<PartConfig['type'], PartConfig['type']>> = { heat_pump: 'air_conditioner', air_conditioner: 'heat_pump' };
 
 const thermostatsOf = (system: SystemConfig) => system.zones.map(({ entity }) => entity);
 const withoutZones = ({ zones: _, ...rest }: SystemConfig) => JSON.stringify(rest);
@@ -113,15 +122,14 @@ export class HeatingSection implements Section {
       <fieldset>
         <legend>What does it have?</legend>
         ${parts.length && !found.tested ? html`<small>Ticked from what the thermostat’s integration says. This card was never tried with that integration, so please check.</small>` : nothing}
-        ${!parts.some(({ type }) => type === 'burner') && found.heat && found.heat !== 'found'
-          ? html`<small>${found.heat === 'heat pump'
-            ? 'This thermostat runs a heat pump, which the card can’t draw yet. Tick what else you have.'
-            : 'The thermostat doesn’t say what heats your home. Tick the burner if it is a furnace.'}</small>`
-          : nothing}
+        ${this.#aboutHeat(parts, found)}
         <div class="tiles">${PART_KINDS.map((kind) => {
           const at = parts.findIndex(({ type }) => type === kind);
+          // One unit outdoors either only cools or does both.
+          const kept = parts.filter(({ type }) => type !== INSTEAD_OF[kind]);
+          const add = () => draft.set([...path, 'parts'], [...kept, found.parts.find(({ type }) => type === kind) ?? { type: kind }]);
           return html`<label class="tile"><input type="checkbox" .checked=${at >= 0}
-            @change=${() => change(at >= 0 ? draft.remove([...path, 'parts'], at) : draft.add([...path, 'parts'], found.parts.find(({ type }) => type === kind) ?? { type: kind }))} />
+            @change=${() => change(at >= 0 ? draft.remove([...path, 'parts'], at) : add())} />
             ${partPicture(kind)}<span>${PART_NAME[kind]}</span></label>`;
         })}</div>
         ${this.#unused(parts, found, n)}
@@ -139,6 +147,16 @@ export class HeatingSection implements Section {
         change: (items) => change(draft.set([...path, 'extras'], items)),
       }))}</div></fieldset>
     </div>`;
+  }
+
+  /** What the owner has to add because no thermostat says it for certain. */
+  #aboutHeat(parts: readonly PartConfig[], { heat }: Equipment): TemplateResult | typeof nothing {
+    const has = (...kinds: PartConfig['type'][]) => parts.some(({ type }) => kinds.includes(type));
+    if (!heat) return nothing;
+    if (has('heat_pump') && !has('burner', 'electric_heater'))
+      return html`<small>If a furnace or electric heater helps the heat pump in the cold, tick it too. It is then shown as backup heat.</small>`;
+    if (has('burner', 'electric_heater', 'heat_pump')) return nothing;
+    return html`<small>The thermostat doesn’t say what heats your home. Tick the burner for a furnace on gas, propane or oil, or else the electric heater or heat pump. Boilers and radiators can’t be drawn yet.</small>`;
   }
 
   #folded(name: string, items: readonly NamedEntity[], found: number, list: TemplateResult): TemplateResult {
@@ -202,6 +220,8 @@ export class HeatingSection implements Section {
     };
     switch (part.type) {
       case 'burner':
+      case 'electric_heater':
+      case 'heat_pump':
       case 'air_conditioner':
         return this.#source(part, instead('effort'), set);
       case 'fan': {
@@ -222,15 +242,19 @@ export class HeatingSection implements Section {
     }
   }
 
-  #source({ speeds, effort, effort_when_unreported: unreported }: SourceConfig, instead: string | undefined, set: (key: string) => (value: unknown) => void): TemplateResult {
-    const { fields } = this.#setup;
+  #source({ speeds, effort, max_effort: most, effort_when_unreported: unreported }: SourceConfig, instead: string | undefined, set: (key: string) => (value: unknown) => void): TemplateResult {
+    const { fields, search } = this.#setup;
+    const unit = effort ? search.unitOf(effort) : undefined;
     return html`
       ${fields.choice({
         label: 'How many speeds does it have?', value: speeds, change: set('speeds'),
         options: [['', 'I don’t know'], ['one', 'One: on or off'], ['two', 'Two: low and high'], ['many', 'Many: it adjusts itself']],
         help: 'Its label or manual says single-stage, two-stage, or modulating or variable.',
       })}
-      ${speeds === 'one' ? nothing : fields.entity({ label: 'How hard it works', filter: PERCENT, value: effort, instead, change: set('effort'), help: 'A sensor in percent, if there is one.' })}
+      ${speeds === 'one' ? nothing : fields.entity({ label: 'How hard it works', filter: EFFORT, value: effort, instead, change: set('effort'), help: 'A sensor in percent, or one that says low and high.' })}
+      ${speeds !== 'one' && unit && unit !== '%'
+        ? fields.number({ label: 'The most it reaches', value: most, unit, change: set('max_effort'), help: 'Without it the card can’t tell low from high.' })
+        : nothing}
       ${speeds === 'two' || speeds === 'many' || unreported !== undefined
         ? fields.number({ label: 'When it gives no number, count it as', value: unreported, unit: '%', typical: (speeds ? TYPICAL.effort[speeds] : 1) * 100, change: set('effort_when_unreported') })
         : nothing}`;

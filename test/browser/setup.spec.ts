@@ -221,3 +221,35 @@ test('a pollutant outdoors is added without asking for a scale', async ({ page }
   await expect(card.getByText('Outdoor PM10')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('the air conditioner follows its outdoor unit, and an amount asks for its maximum', async ({ page }) => {
+  const { section, card, saved, errors } = await open(page, 'scenario=two-stage&setup=new');
+  await expect(card.getByRole('heading', { level: 2 })).toHaveText('Cooling, high');
+  const heating = await section('Heating and cooling');
+  const cooler = heating.locator('.part').filter({ has: page.locator('summary b', { hasText: /^Air conditioner$/ }) });
+  await expect(cooler.locator('summary')).toContainText('Outdoor unit status');
+  await cooler.locator('summary').click();
+  const effort = cooler.getByLabel('How hard it works');
+  await expect(effort).toHaveValue('sensor.outdoor_unit');
+  await expect(cooler.getByLabel(/^The most it reaches/)).toHaveCount(0);
+  await fill(effort, 'sensor.furnace_airflow');
+  await fill(cooler.getByRole('spinbutton', { name: /^The most it reaches/ }), '1100');
+  const parts = (await saved()).house.systems[0]!.parts!;
+  expect(parts.find(({ type }) => type === 'air_conditioner')).toEqual({ type: 'air_conditioner', effort: 'sensor.furnace_airflow', max_effort: 1100 });
+  expect(errors).toEqual([]);
+});
+
+test('a heat pump takes the place of the air conditioner, and asks for its backup', async ({ page }) => {
+  const { section, card, saved, errors } = await open(page, 'scenario=honeywell&setup=new');
+  const heating = await section('Heating and cooling');
+  await expect(heating.getByText('The thermostat doesn’t say what heats your home.')).toBeVisible();
+  await heating.getByRole('checkbox', { name: 'Heat pump' }).check();
+  await expect(heating.getByRole('checkbox', { name: 'Air conditioner' })).not.toBeChecked();
+  await expect(heating.getByText('If a furnace or electric heater helps the heat pump')).toBeVisible();
+  await heating.getByRole('checkbox', { name: 'Electric heater' }).check();
+  await expect(heating.getByText('If a furnace or electric heater helps the heat pump')).toHaveCount(0);
+  expect((await saved()).house.systems[0]!.parts!.map(({ type }) => type)).toEqual(['fan', 'humidifier', 'heat_pump', 'electric_heater']);
+  await card.getByRole('button', { name: 'Look at the equipment up close' }).click();
+  await expect(card.locator('.parts li', { hasText: 'Backup heat' })).toContainText('Not reporting');
+  expect(errors).toEqual([]);
+});
