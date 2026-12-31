@@ -319,6 +319,10 @@ export const cutawayStyles = css`
     min-height: 40px;
     transform: translate(-50%, -50%);
   }
+  /* Lower than the heater, where there is only floor, to stay clear of a unit on the wall above. */
+  .look.space_heater {
+    transform: translate(-50%, -40%);
+  }
   .unit .hint {
     width: 20px;
     height: 20px;
@@ -327,7 +331,7 @@ export const cutawayStyles = css`
     left: calc(50% + 7px);
     right: auto;
     top: auto;
-    bottom: 1px;
+    bottom: calc(10% + 1px);
   }
   .wall_unit .hint {
     right: 3px;

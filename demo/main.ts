@@ -1,3 +1,6 @@
+import '@fontsource/roboto/400.css';
+import '@fontsource/roboto/500.css';
+import '@fontsource/roboto/700.css';
 import '../src/index.ts';
 import './stand-in/ha-card.ts';
 import { HvacCard } from '../src/HvacCard.ts';
@@ -18,7 +21,9 @@ const prefersDark = matchMedia('(prefers-color-scheme: dark)');
 scenarioSelect.append(...scenarios.map(({ id, title }) => new Option(title, id)));
 scenarioSelect.value = query.get('scenario') ?? scenarios[0]!.id;
 themeSelect.value = query.get('theme') ?? 'auto';
-widthSelect.value = query.get('width') ?? '430';
+const width = query.get('width') ?? '430';
+if (![...widthSelect.options].some(({ value }) => value === width)) widthSelect.append(new Option(`${width} pixels`, width));
+widthSelect.value = width;
 setupSelect.value = query.get('setup') ?? '';
 
 function show(): void {
@@ -58,4 +63,6 @@ function freeze<T>(value: T): T {
 
 form.addEventListener('change', show);
 prefersDark.addEventListener('change', show);
+// Home Assistant brings Roboto, and names are fitted to its letters, so nothing is drawn or measured without it.
+await Promise.all([400, 500, 700].map((weight) => document.fonts.load(`${weight} 16px Roboto`)));
 show();
