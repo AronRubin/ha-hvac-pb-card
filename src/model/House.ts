@@ -1,7 +1,7 @@
 import type { Reading } from './Reading.ts';
 import type { Series } from './Series.ts';
 import type { Volume } from './Typical.ts';
-import type { ZoneReadings } from './ZoneReadings.ts';
+import type { Activity, ZoneReadings } from './ZoneReadings.ts';
 
 /** The house and everything read about it at one moment (see docs/system-model.md). */
 export interface House {
@@ -47,6 +47,8 @@ export interface OutdoorAir {
 
 export interface Room {
   name: string;
+  /** The main zone, whose target decides whether the room is comfortable, if the owner chose one. */
+  zone?: string;
   temperature: Reading<number>;
   humidity: Reading<number>;
   particles: Reading<number>;
@@ -61,6 +63,8 @@ export interface Opening {
   id: string;
   name: string;
   open: Reading<boolean>;
+  /** The zone whose rooms it opens, if the owner said so. */
+  zone?: string;
   /** Said by the owner, never by a sensor. */
   onPurpose: boolean;
 }
@@ -90,8 +94,24 @@ export type HeaterKind = 'burner' | 'electric_heater' | 'heat_pump';
 
 export type PartKind = HeaterKind | 'air_conditioner' | 'fan' | WearingPart;
 
+/** Equipment that stands in the room it warms or cools and has no ducts. */
+export type UnitKind = 'space_heater' | 'wall_unit';
+
+export const UNIT_KINDS: readonly UnitKind[] = ['space_heater', 'wall_unit'];
+
 export interface SystemReadings {
+  /** The first zone's, which no other system has. */
+  id: string;
+  /** What to call it beside another system: the owner's name for it, or its zones'. */
+  name: string;
+  /** Its name in a few letters. Left out when it goes by several zones. */
+  short?: string;
+  /** Set for equipment in a room, with the zone of another system whose room that is, if it is one. */
+  inRoom?: { kind: UnitKind; zone?: string };
   zones: ZoneReadings[];
+  /** What the equipment does for all its zones together, now and before. Shared equipment is counted once. */
+  activity: Reading<Activity>;
+  activities: Series<Activity>;
   parts: ReadonlySet<PartKind>;
   /** Parts of a type this card does not know, by name. */
   otherParts: string[];

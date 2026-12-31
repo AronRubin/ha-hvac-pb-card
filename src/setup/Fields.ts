@@ -103,9 +103,10 @@ export class Fields {
     </label>`;
   }
 
-  text({ label, value, placeholder, change }: { label: string; value: string | undefined; placeholder?: string; change: (value: string | undefined) => void }): TemplateResult {
+  text({ label, value, placeholder, longest, help, change }: { label: string; value: string | undefined; placeholder?: string; longest?: number; help?: string; change: (value: string | undefined) => void }): TemplateResult {
     return html`<label class="field"><span>${label}</span>
-      <input type="text" .value=${live(value ?? '')} placeholder=${placeholder ?? ''} @change=${({ target }: Event) => change((target as HTMLInputElement).value.trim() || undefined)} /></label>`;
+      <input type="text" .value=${live(value ?? '')} placeholder=${placeholder ?? ''} maxlength=${longest ?? nothing} @change=${({ target }: Event) => change((target as HTMLInputElement).value.trim() || undefined)} />
+      ${help ? html`<small>${help}</small>` : nothing}</label>`;
   }
 
   choice<T extends string>({ label, value, options, help, change }: { label: string; value: T | undefined; options: [value: T | '', words: string][]; help?: string; change: (value: T | undefined) => void }): TemplateResult {
@@ -117,7 +118,7 @@ export class Fields {
   }
 
   /** A list of entities, each with the name the card gives it. */
-  named({ items, label, add, filter, offers = [], help, change }: {
+  named({ items, label, add, filter, offers = [], help, more, change }: {
     items: readonly NamedEntity[];
     /** What the list is of, and the words on the box that adds one. */
     label: string;
@@ -125,6 +126,8 @@ export class Fields {
     filter: Filter[];
     offers?: Offer[];
     help?: string;
+    /** What else to ask about one of them. */
+    more?: (n: number) => TemplateResult;
     change: (items: NamedEntity[]) => void;
   }): TemplateResult {
     const rename = (n: number, name: string | undefined) => {
@@ -139,6 +142,7 @@ export class Fields {
           @change=${({ target }: Event) => rename(n, (target as HTMLInputElement).value.trim() || undefined)} />
         ${this.remove(name ?? this.#search.nameOf(entity), () => change(items.filter((_, i) => i !== n)))}
         ${this.#search.exists(entity) ? html`<small>${entity}</small>` : this.#gone(entity)}
+        ${more?.(n) ?? nothing}
       </div>`)}
       ${this.offers(offers)}
       ${keyed(items.length, this.entity({ label: add, filter, change: (entity) => entity && !items.some((item) => item.entity === entity) && change([...items, { entity }]) }))}

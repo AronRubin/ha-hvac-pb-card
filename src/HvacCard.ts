@@ -11,8 +11,9 @@ import type { HomeAssistant } from './home-assistant/types.ts';
 import { parseConfig, type HvacCardConfig } from './HvacCardConfig.ts';
 import type { ForecastHour } from './model/House.ts';
 import { valueOf } from './model/Reading.ts';
+import type { ZoneReadings } from './model/ZoneReadings.ts';
 import { OnPurpose } from './OnPurpose.ts';
-import { CutawayPicture } from './picture/CutawayPicture.ts';
+import { CutawayPicture, FURNACE } from './picture/CutawayPicture.ts';
 import { cutawayStyles } from './picture/cutawayStyles.ts';
 import { FlowFacts } from './picture/FlowFacts.ts';
 import { styles } from './styles.ts';
@@ -22,12 +23,15 @@ import { DayChart } from './view/DayChart.ts';
 import { renderFinding } from './view/FindingPanel.ts';
 import { HumidityRow } from './view/HumidityRow.ts';
 import { icon, type IconName } from './view/icons.ts';
+import { Labels, widthOf } from './view/Labels.ts';
 import { renderExtras, renderFact, renderRow, type Row } from './view/Row.ts';
 
 const WEEK = 7 * 24 * HOUR;
 /** The week's line moves slowly, and working it out is the heaviest thing the card does. */
 const LINE_LASTS = 15 * MINUTE;
 const RETRY = 5 * MINUTE;
+/** Until the card has been measured. */
+const USUAL_WIDTH = 440;
 
 const TONE_ICON: Record<Tone, IconName | undefined> = {
   plain: undefined, ok: 'check', expected: 'info', warning: 'warning', fault: 'fault', unknown: 'question',
@@ -43,7 +47,7 @@ export class HvacCard extends LitElement {
     _forecast: { state: true },
     _past: { state: true },
     _toggled: { state: true },
-    _closeUp: { state: true },
+    _seen: { state: true },
     _reading: { state: true },
     _tick: { state: true },
   };
@@ -57,7 +61,8 @@ export class HvacCard extends LitElement {
   declare _forecast: ForecastHour[];
   declare _past: 'waiting' | 'ready' | 'failed';
   declare _toggled: ReadonlyMap<Section, boolean>;
-  declare _closeUp: boolean;
+  /** The system or unit someone looks at up close, by its thermostat, until they step back. */
+  declare _seen: string | undefined;
   declare _reading: number | undefined;
   declare _tick: number;
 
@@ -66,7 +71,8 @@ export class HvacCard extends LitElement {
   readonly #size = new ResizeObserver(([entry]) => (this._width = Math.round(entry!.contentRect.width)));
   readonly #sight = new IntersectionObserver(([entry]) => this.toggleAttribute('unseen', !entry!.isIntersecting));
   #tracked: string[] = [];
-  #line?: { value: WeekLine; at: number };
+  /** One for each system. */
+  #lines?: { values: WeekLine[]; at: number };
   #timer?: ReturnType<typeof setInterval>;
   #loadedAt = 0;
   /** Counts the times the card started over, so that a late answer to an earlier start is dropped. */
@@ -80,7 +86,6 @@ export class HvacCard extends LitElement {
     this._forecast = [];
     this._past = 'waiting';
     this._toggled = new Map();
-    this._closeUp = false;
     this._tick = 0;
   }
 
@@ -99,7 +104,7 @@ export class HvacCard extends LitElement {
     this._config = parseConfig(config);
     const { attributes, states, airOnly } = HomeReader.entities(this._config.house);
     this.#tracked = [...attributes, ...states, ...airOnly];
-    this.#line = undefined;
+    this.#lines = undefined;
     // While someone sets the card up it is handed new settings again and again. Only other sensors need another past.
     if (before !== [this._config.house.weather, ...this.#tracked].join() && this.isConnected && this.hass) this.#begin();
   }
@@ -166,14 +171,23 @@ export class HvacCard extends LitElement {
       <h2>${firstRead.headline}</h2>
       ${firstRead.verdict ? html`<span class="verdict ${firstRead.tone}">${toneIcon ? icon(toneIcon, 18) : nothing}${firstRead.verdict}</span>` : nothing}
     </header>`;
+    const facts = new FlowFacts(story);
+    const labels = new Labels();
+    const width = this._width || USUAL_WIDTH;
+    const unit = facts.units.find(({ id }) => id === this._seen);
+    const closeUp = unit ? unit.id : this._seen && facts.statuses.length ? FURNACE : undefined;
+    const look = (at: string | undefined) => void this.#look(at === FURNACE ? story.shown.system.id : at);
+    // They come first, because the names of the thermostats explain the abbreviations in them.
+    const picture = new CutawayPicture(facts, this._config.zones_as).render({ header, width, labels, closeUp, onLook: look });
+    const chart = this._width ? this.#chart(story, labels) : nothing;
     return html`
       <ha-card>
-        ${new CutawayPicture(new FlowFacts(story)).render({ header, closeUp: this._closeUp, onCloseUp: () => (this._closeUp = !this._closeUp) })}
-        ${this._closeUp ? this.#besideTheParts(story) : nothing}
+        ${picture}
+        ${closeUp ? html`${this.#whichEquipment(story, facts, unit?.id ?? story.shown.system.id)}${this.#besideTheParts(story, unit?.id)}` : nothing}
         ${findings.map((finding) => renderFinding(finding, this.#markOnPurpose))}
-        ${this.#hold(story)}
+        ${this.#hold(story, labels)}
         ${this._width
-          ? html`${this.#chart(story)}
+          ? html`${chart}
             <div class="rows">${rows.map(([section, row]) => renderRow(row, {
               now: story.now, width: this._width - 2, open: this.#isOpen(story, section), reading: this._reading, toggle: () => this.#toggle(story, section),
             }))}</div>`
@@ -185,32 +199,56 @@ export class HvacCard extends LitElement {
     const hass = this.hass!;
     const now = this.now();
     const house = new HomeReader(hass, this.#states).house(this._config!.house, this.#onPurpose.has);
-    if (this._past === 'ready' && (!this.#line || now - this.#line.at > LINE_LASTS))
-      this.#line = { value: new WeekLine(house.systems[0]!, house.weather.temperatures, now), at: now };
+    if (this._past === 'ready' && (!this.#lines || now - this.#lines.at > LINE_LASTS))
+      this.#lines = { values: house.systems.map((system) => new WeekLine(system, house.weather.temperatures, now)), at: now };
     const { language, time_format: clock, time_zone: zone } = hass.locale ?? {};
     const formats = new Formats({
       ...(language && clock !== 'system' && { language }),
       ...((clock === '12' || clock === '24') && { hour12: clock === '12' }),
       ...(zone === 'server' && hass.config.time_zone && { timeZone: hass.config.time_zone }),
     });
-    return new Story(house, this._forecast, this.#line?.value, now, formats);
+    return new Story(house, this._forecast, now, formats, { shown: this._seen, ...(this.#lines && { lines: this.#lines.values }) });
+  }
+
+  /**
+   * Stepping back also lets the card choose again which equipment tells the most. The button that was pressed goes
+   * away, so the one that undoes it takes over its focus.
+   */
+  async #look(at: string | undefined): Promise<void> {
+    const before = this._seen;
+    this._seen = at;
+    await this.updateComplete;
+    const all = [...this.renderRoot.querySelectorAll<HTMLElement>('[data-look]')];
+    const target = at ? this.renderRoot.querySelector<HTMLElement>('.look.back') : (all.find(({ dataset }) => dataset.look === before) ?? all.find(({ dataset }) => dataset.look === FURNACE));
+    target?.focus({ preventScroll: true });
+  }
+
+  /** Everything there is to look at up close, when there are several. */
+  #whichEquipment({ systems }: Story, { units }: FlowFacts, seen: string) {
+    const all = systems.flatMap(({ system: { id, name, parts, inRoom, zones } }) =>
+      inRoom ? units.filter((unit) => zones.some((zone) => zone.id === unit.id)) : parts.size ? [{ id, name }] : []);
+    if (all.length < 2) return nothing;
+    return html`<div class="which" role="group" aria-label="Equipment to look at">${all.map(({ id, name }) => html`
+      <button aria-pressed=${id === seen ? 'true' : 'false'} @click=${() => (this._seen = id)}>${name}</button>`)}</div>`;
   }
 
   /** What belongs to the equipment and has no place in the picture. */
-  #besideTheParts({ system: { otherParts, extras } }: Story) {
+  #besideTheParts({ shown, systems }: Story, unit: string | undefined) {
+    const { system: { otherParts, extras } } = systems.find(({ system: { zones } }) => zones.some(({ id }) => id === unit)) ?? shown;
     if (!otherParts.length && !extras.length) return nothing;
     return html`<div class="detail beside">${otherParts.map((name) => renderFact('question', name, 'not explained yet'))}${renderExtras(extras)}</div>`;
   }
 
   /** What is being held and until when, and the one time ahead worth knowing. It opens the thermostat. */
-  #hold({ system, formats, reachesTarget, aheadMatters, turningPoint }: Story) {
-    const { target: held, preset, nextChange } = system.zones[0]!;
+  #hold({ zones, formats, reachesTarget, aheadMatters, turningPoint }: Story, labels: Labels) {
+    const [{ id, target: held, preset, nextChange }] = zones as [ZoneReadings];
     const target = valueOf(held);
     const what = preset ? preset[0]!.toUpperCase() + preset.slice(1).replaceAll('_', ' ') : target ? 'Holding' : 'Thermostat';
     const soon = reachesTarget
-      ? `About ${formats.degrees(reachesTarget.target)} by ${formats.time(reachesTarget.at)}`
+      ? `${zones.length > 1 ? `${reachesTarget.zone.name} about` : 'About'} ${formats.degrees(reachesTarget.target)} by ${formats.time(reachesTarget.at)}`
       : aheadMatters && turningPoint && `${formats.degrees(turningPoint.temperature)} outside by ${formats.time(turningPoint.at)}`;
-    return html`<button class="hold" @click=${this.#openThermostat}>
+    if (zones.length > 1) return this.#holdEach(zones, formats, soon, labels);
+    return html`<button class="hold" @click=${() => this.#openThermostat(id)}>
       ${icon('dial', 21)}
       <span class="unseen">Open the thermostat. </span>
       <span>${what}${target ? html` <b>${formats.range(target.low, target.high)}</b>` : nothing}
@@ -219,13 +257,31 @@ export class HvacCard extends LitElement {
     </button>`;
   }
 
-  #chart(story: Story) {
+  /** One small button for each thermostat, because each opens its own. It also says what an abbreviation stands for. */
+  #holdEach(zones: readonly ZoneReadings[], formats: Formats, soon: string | false | undefined, labels: Labels) {
+    // Beside its value a name would be cut short on a phone. Then the value stands below it.
+    const room = (this._width || USUAL_WIDTH) / 2 - 44;
+    const tight = zones.some(({ id, name, target: held }) => {
+      const target = valueOf(held);
+      return widthOf(name, 15) + (labels.isShortened(id) ? 30 : 0) + widthOf(target ? formats.range(target.low, target.high) : 'no target', 15) > room;
+    });
+    return html`<div class="holds ${tight ? 'tight' : ''}" role="group" aria-label="Thermostats"><small aria-hidden="true">Holding</small>
+      ${zones.map(({ id, name, short, target: held }) => {
+        const target = valueOf(held);
+        return html`<button @click=${() => this.#openThermostat(id)}><span class="unseen">Open the thermostat of </span>${labels.isShortened(id) ? html`<i class="short" aria-hidden="true">${short}</i>` : nothing}<span class="name">${name}</span>
+          ${target ? html`<b><span class="unseen">holding </span>${formats.range(target.low, target.high)}</b>` : html`<span class="quiet">no target</span>`}</button>`;
+      })}
+      ${soon ? html`<b class="soon">${soon}</b>` : nothing}</div>`;
+  }
+
+  #chart(story: Story, labels: Labels) {
     if (this._past === 'failed') return html`<p class="note padded">Home Assistant did not give the history, so the past is not shown. Trying again soon.</p>`;
     return new DayChart(story, {
       width: this._width - 2,
       large: this.#isOpen(story, 'chart'),
       ready: this._past === 'ready',
       patterns: this._config!.pattern_fill === true,
+      labels,
       ...(this._reading !== undefined && { reading: this._reading }),
       onResize: () => this.#toggle(story, 'chart'),
       onRead: (at) => (this._reading = at),
@@ -251,10 +307,9 @@ export class HvacCard extends LitElement {
   };
 
   /** Opens Home Assistant's own dialog, which has every control the thermostat offers. */
-  #openThermostat = (): void => {
-    const entityId = this._config!.house.systems[0]!.zones[0]!.entity;
+  #openThermostat(entityId: string): void {
     this.dispatchEvent(new CustomEvent('hass-more-info', { detail: { entityId }, bubbles: true, composed: true }));
-  };
+  }
 
   #minute(): void {
     this._tick++;
@@ -284,7 +339,7 @@ export class HvacCard extends LitElement {
       if (start !== this.#start) return;
       this.#states.replace(past);
       this.#states.follow(this.hass!, this.#tracked);
-      this.#line = undefined;
+      this.#lines = undefined;
       this._past = 'ready';
     } catch (error) {
       if (start !== this.#start) return;

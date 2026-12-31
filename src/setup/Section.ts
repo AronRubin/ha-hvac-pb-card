@@ -24,6 +24,10 @@ export interface Section {
   render(): TemplateResult;
 }
 
+/** Every thermostat with its name, for a question that only matters when there are several. */
+export const zonesIn = ({ draft, search }: Setup): [entity: string, name: string][] =>
+  draft.house.systems.flatMap(({ zones }) => zones.map(({ entity, name }): [string, string] => [entity, name ?? search.nameOf(entity)]));
+
 /** "Burner, filter and 3 more". */
 export const inShort = (names: readonly string[], most = 3): string => {
   if (names.length <= most) return names.join(', ');

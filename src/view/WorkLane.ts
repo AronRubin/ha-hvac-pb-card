@@ -1,6 +1,6 @@
 import { nothing, svg, type SVGTemplateResult } from 'lit';
-import { HOUR, SPAN, type Call, type Run, type Runs, type Step } from '../analysis/Runs.ts';
-import type { HourAhead } from '../analysis/WeekLine.ts';
+import { HOUR, SPAN, type Call, type Run, type Step } from '../analysis/Runs.ts';
+import type { SystemStory } from '../analysis/SystemStory.ts';
 import { smooth, type Point, type TimeAxis } from './TimeAxis.ts';
 
 /** Height of a block that says it runs but not how hard, as a share of the lane. It is drawn paler too. */
@@ -17,22 +17,22 @@ export const workOf = (call: Call, step: Pick<Step, 'effort' | 'flow'>): number 
 
 /** The runs of one system as blocks, and the work expected of it as one soft shape. Each system has a lane of its own. */
 export class WorkLane {
-  readonly #runs: Runs;
-  readonly #ahead: readonly HourAhead[];
+  readonly story: SystemStory;
   readonly #axis: TimeAxis;
-  readonly #now: number;
   readonly #top: number;
   readonly #height: number;
   readonly #patterns: boolean;
 
-  constructor(runs: Runs, ahead: readonly HourAhead[], axis: TimeAxis, now: number, top: number, height: number, patterns: boolean) {
-    this.#runs = runs;
-    this.#ahead = ahead;
+  constructor(story: SystemStory, axis: TimeAxis, top: number, height: number, patterns: boolean) {
+    this.story = story;
     this.#axis = axis;
-    this.#now = now;
     this.#top = top;
     this.#height = height;
     this.#patterns = patterns;
+  }
+
+  get top(): number {
+    return this.#top;
   }
 
   get floor(): number {
@@ -45,8 +45,8 @@ export class WorkLane {
       ${this.#patterns ? LINES : nothing}
       <path d="M${left} ${this.#top + 0.5}H${right}" stroke="var(--quiet)" stroke-dasharray="1 5" stroke-linecap="round" opacity=".7" />
       ${(['heat', 'cool'] as const).map((call) => this.#expected(call))}
-      ${ready ? this.#runs.silences.map((silence) => this.#silence(silence)) : nothing}
-      ${ready ? this.#runs.runs.map((run) => this.#blocks(run)) : nothing}
+      ${ready ? this.story.runs.silences.map((silence) => this.#silence(silence)) : nothing}
+      ${ready ? this.story.runs.runs.map((run) => this.#blocks(run)) : nothing}
       <path d="M${left} ${this.floor + 0.5}H${right}" stroke="var(--quiet)" opacity=".7" />`;
   }
 
@@ -71,17 +71,18 @@ export class WorkLane {
 
   /** The work of each hour spread over that hour, because nobody can say in which minutes it will run. */
   #expected(call: 'heat' | 'cool'): SVGTemplateResult | typeof nothing {
-    if (!this.#ahead.some((hour) => hour.call === call)) return nothing;
-    const end = this.#now + SPAN;
-    const hours = this.#ahead.map((hour): Point => [
-      Math.max(this.#now, hour.at) + HOUR / 2,
+    const { ahead, now } = this.story;
+    if (!ahead.some((hour) => hour.call === call)) return nothing;
+    const end = now + SPAN;
+    const hours = ahead.map((hour): Point => [
+      Math.max(now, hour.at) + HOUR / 2,
       hour.call === call ? hour.share * (hour.effort ?? UNSAID) : 0,
     ]);
-    const points = smooth(hours, 1).filter(([at]) => at > this.#now && at < end);
+    const points = smooth(hours, 1).filter(([at]) => at > now && at < end);
     if (!points.length) return nothing;
-    const shape: Point[] = [[this.#now, points[0]![1]], ...points, [end, points.at(-1)![1]]];
+    const shape: Point[] = [[now, points[0]![1]], ...points, [end, points.at(-1)![1]]];
     const line = this.#axis.path(shape, (work) => this.floor - (work > 0.005 ? this.#tall(work) : 0));
-    return svg`<path d="${line}V${this.floor}H${this.#axis.x(this.#now)}Z" fill=${HUE[call]} opacity=".2" />
+    return svg`<path d="${line}V${this.floor}H${this.#axis.x(now)}Z" fill=${HUE[call]} opacity=".2" />
       <path d=${line} fill="none" stroke=${HUE[call]} stroke-width="1.8" stroke-dasharray="4 4" />`;
   }
 

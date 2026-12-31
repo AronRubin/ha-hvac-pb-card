@@ -1,35 +1,48 @@
-import type { House } from '../model/House.ts';
+import type { House, Room } from '../model/House.ts';
 import { valueOf } from '../model/Reading.ts';
-import { gapTo, type Target } from '../model/ZoneReadings.ts';
+import type { Series } from '../model/Series.ts';
+import { gapTo, type Target, type ZoneReadings } from '../model/ZoneReadings.ts';
 
 export interface RoomComfort {
   name: string;
   temperature: number;
   gap: number;
+  /** What its main zone holds. */
+  target?: Target;
+  zone: ZoneReadings;
+  temperatures: Series<number>;
+  /** Set when there is no room sensor, and the thermostat stands for the room it hangs in. */
+  thermostat: boolean;
 }
 
 /** A room this far off, in °F, comes forward. Smaller gaps are ordinary between rooms. */
 const COMES_FORWARD = 3;
 
+/** The zone whose target counts in a room: the owner's choice, else the first that has a target. */
+export const mainZoneOf = ({ zone }: Pick<Room, 'zone'>, zones: readonly ZoneReadings[]): ZoneReadings =>
+  zones.find(({ id }) => id === zone) ?? zones.find(({ target }) => target.mark !== 'unknown') ?? zones[0]!;
+
 /** Every room that reports, against what its main zone holds. */
 export class Comfort {
-  readonly target?: Target;
   readonly rooms: RoomComfort[];
   /** Rooms that are set up but silent. */
   readonly silent: string[];
   readonly comesForward: boolean;
 
   constructor(house: House) {
-    const zone = house.systems[0]!.zones[0]!;
-    const target = valueOf(zone.target);
-    if (target) this.target = target;
-    // Without room sensors, the thermostat stands for the room it hangs in.
-    const listed = house.rooms.filter(({ temperature }) => temperature.mark !== 'unknown' || temperature.changedAt);
-    const readings = listed.length ? listed : [{ name: zone.name, temperature: zone.temperature }];
+    const zones = house.systems.flatMap((system) => system.zones);
+    const listed = house.rooms
+      .filter(({ temperature }) => temperature.mark !== 'unknown' || temperature.changedAt)
+      .map((room) => ({ name: room.name, temperature: room.temperature, temperatures: room.temperatures, zone: mainZoneOf(room, zones), thermostat: false }));
+    // A zone without room sensors is known only by its thermostat.
+    const alone = zones.filter((zone) => !listed.some((room) => room.zone === zone))
+      .map((zone) => ({ name: zone.name, temperature: zone.temperature, temperatures: zone.temperatures, zone, thermostat: true }));
+    const readings = [...listed, ...alone];
     this.silent = readings.filter(({ temperature }) => temperature.mark === 'unknown').map(({ name }) => name);
-    this.rooms = readings.flatMap(({ name, temperature }) => {
+    this.rooms = readings.flatMap(({ temperature, ...room }) => {
       const value = valueOf(temperature);
-      return value === undefined ? [] : [{ name, temperature: value, gap: target ? gapTo(target, value) : 0 }];
+      const target = valueOf(room.zone.target);
+      return value === undefined ? [] : [{ ...room, temperature: value, gap: target ? gapTo(target, value) : 0, ...(target && { target }) }];
     });
     const limit = house.temperatureUnit === '°C' ? COMES_FORWARD / 1.8 : COMES_FORWARD;
     this.comesForward = Math.abs(this.furthest?.gap ?? 0) >= limit;

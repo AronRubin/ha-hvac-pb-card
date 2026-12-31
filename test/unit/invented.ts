@@ -37,6 +37,7 @@ export async function tell(id: string, change: (scenario: Scenario) => Scenario 
   await reader.followForecast(config.house.weather!, (hours) => (forecast = hours));
   await Promise.resolve();
   const house = reader.house(config.house);
-  const line = new WeekLine(house.systems[0]!, house.weather.temperatures, now);
-  return { home, house, line, now, story: new Story(house, forecast, line, now, formats) };
+  const lines = house.systems.map((system) => new WeekLine(system, house.weather.temperatures, now));
+  const again = (shown?: string) => new Story(house, forecast, now, formats, { lines, shown });
+  return { home, house, line: lines[0]!, now, story: again(), again };
 }

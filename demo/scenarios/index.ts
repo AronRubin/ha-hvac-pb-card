@@ -4,6 +4,7 @@ import type { Scenario } from './Scenario.ts';
 import { crowd } from './crowd.ts';
 import { electricFurnace, heatPump } from './otherHeaters.ts';
 import { ecobee, honeywell, twoStage } from './otherThermostats.ts';
+import { onOneFurnace, withAnother, withoutDucts, withSpaceHeater, type InventedZone } from './severalZones.ts';
 
 /** A scenario in the list. Its week is only played when someone asks for it, because that takes a moment. */
 export interface ListedScenario {
@@ -58,6 +59,59 @@ const bare: Scenario = {
   forecast: { 'weather.home': Array.from({ length: 24 }, (_, n) => [n, Math.round(5 + 4 * Math.sin(n / 4)), 'rainy']) },
 };
 
+const bedrooms: InventedZone = { id: 'bedrooms', name: 'Bedrooms', holds: -1, off: [[24, 0], [3, -1], [1.4, -3]], asks: (run) => run % 2 === 0 };
+const living: InventedZone = { id: 'living', name: 'Living room', off: [[24, 0]], asks: (run) => run % 3 > 0 };
+const kitchen: InventedZone = { id: 'kitchen', name: 'Kitchen', off: [[24, 1]], asks: (run) => run % 4 === 0 };
+const study: InventedZone = { id: 'study', name: 'Study', holds: 1, off: [[24, 0]], asks: (run) => run % 5 === 1 };
+
+/** Homes with more than one thermostat. */
+const severalZones: ListedScenario[] = [
+  { id: 'two-zones', title: 'Two zones, one furnace', play: () => {
+    const { config, ...around2 } = around({ living: 70, bedroom: 66, study: 69 });
+    const [livingRoom, bedroom, studyRoom] = config.rooms!;
+    return onOneFurnace(
+      inventHouse({ ...winter, id: 'two-zones', title: 'Two zones, one furnace', clock: '21:10', outside: winterWeek(27), doing: 'heating', ...around2, config }),
+      [
+        { id: 'downstairs', name: 'Downstairs', asks: (run) => run % 3 > 0 },
+        { id: 'upstairs', name: 'Upstairs', off: [[24, -1], [6, -1], [1.5, -3]], asks: (run) => run % 2 === 0 },
+      ],
+      { rooms: [{ ...livingRoom!, zones: ['climate.downstairs'] }, { ...bedroom!, zones: ['climate.upstairs'] }, { ...studyRoom!, zones: ['climate.downstairs'] }] },
+    );
+  } },
+  { id: 'four-zones', title: 'Four zones, a bedroom window open', play: () => onOneFurnace(
+    inventHouse({
+      ...winter, id: 'four-zones', title: 'Four zones, a bedroom window open', clock: '19:30', outside: winterWeek(34), doing: 'heating',
+      others: around({ ...evenRooms, window: [[1.3, 0]] }).others,
+    }),
+    [living, kitchen, bedrooms, study],
+    { openings: [{ entity: 'binary_sensor.bedroom_window', name: 'Bedroom window', zone: 'climate.bedrooms' }] },
+  ) },
+  { id: 'six-zones', title: 'Six zones, as a list', play: () => onOneFurnace(
+    inventHouse({ ...winter, id: 'six-zones', title: 'Six zones, as a list', clock: '19:30', outside: winterWeek(30), doing: 'heating' }),
+    [living, kitchen, bedrooms, study,
+      { id: 'guest_room', name: 'Guest room over the garage', holds: -4, off: [[24, 0]], asks: () => false },
+      { id: 'basement', name: 'Basement', holds: -3, off: [[24, 2]], asks: () => false }],
+  ) },
+  { id: 'two-furnaces', title: 'Two furnaces, one of them resting', play: () => withAnother(
+    inventHouse({ ...winter, id: 'two-furnaces', title: 'Two furnaces, one of them resting', clock: '19:30', outside: winterWeek(31), doing: 'heating', wear: { uv_lamp: 64 } }),
+    { id: 'upstairs', name: 'Upstairs' },
+    { id: 'upstairs', title: 'Upstairs', clock: '', swing: 6, condition: 'cloudy', outside: winterWeek(31), schedule: [['00:00', { low: 67, high: 76, preset: 'home' }]], filterLeft: 22, freeHeat: 12, doing: 'idle' },
+  ) },
+  { id: 'heating-and-cooling', title: 'One heats, one cools', play: () => withAnother(
+    inventHouse({ ...winter, humidifier: [], id: 'heating-and-cooling', title: 'One heats, one cools', clock: '15:20', condition: 'partlycloudy', outside: [[-180, 52], [-120, 57], [-60, 50], [0, 54], [36, 52]], swing: 5, schedule: steady, doing: 'heating' }),
+    { id: 'upstairs', name: 'Upstairs' },
+    { id: 'upstairs', title: 'Upstairs', clock: '', swing: 5, condition: 'partlycloudy', outside: [[-180, 52], [-120, 57], [-60, 50], [0, 54], [36, 52]], schedule: [['00:00', { low: 66, high: 74, preset: 'home' }]], freeHeat: 30, doing: 'cooling' },
+  ) },
+  { id: 'space-heater', title: 'A furnace and a space heater', play: () => withSpaceHeater(
+    inventHouse({ ...winter, id: 'space-heater', title: 'A furnace and a space heater', clock: '10:15', outside: winterWeek(39), doing: 'idle' }), 'climate.downstairs') },
+  { id: 'two-zones-heater', title: 'A heater in a zone’s room', play: () => withSpaceHeater(onOneFurnace(
+    inventHouse({ ...winter, id: 'two-zones-heater', title: 'A heater in a zone’s room', clock: '20:15', outside: winterWeek(29), doing: 'heating' }),
+    [{ id: 'downstairs', name: 'Downstairs', asks: (run) => run % 3 > 0 }, { id: 'upstairs', name: 'Upstairs', off: [[24, -1]], asks: (run) => run % 2 === 0 }],
+  ), 'climate.upstairs') },
+  { id: 'no-ducts', title: 'Wall units and a heater', play: () => withoutDucts(
+    inventHouse({ ...winter, id: 'no-ducts', title: 'Wall units and a heater', clock: '18:40', outside: winterWeek(36), doing: 'idle' })) },
+];
+
 export const scenarios: ListedScenario[] = [
   invented({ ...winter, id: 'heating-evening', title: 'Heating on a cold evening', clock: '19:30', outside: winterWeek(33), doing: 'heating', wear: { humidifier: 35, uv_lamp: 64 }, ...around(evenRooms) }),
   invented({ ...winter, id: 'resting', title: 'Resting on a mild afternoon', clock: '14:20', outside: winterWeek(47, 41), condition: 'partlycloudy', doing: 'idle', ...around({ living: 71, bedroom: 69, study: 72 }) }),
@@ -89,5 +143,6 @@ export const scenarios: ListedScenario[] = [
   { id: 'electric-furnace', title: 'An electric furnace', play: () => electricFurnace(inventHouse({ ...winter, id: 'electric-furnace', title: 'An electric furnace', clock: '19:30', outside: winterWeek(33), doing: 'heating' })) },
   { id: 'ecobee', title: 'An ecobee with room sensors', play: () => ecobee(inventHouse({ ...winter, id: 'ecobee', title: 'An ecobee with room sensors', clock: '06:40', outside: winterWeek(30), doing: 'heating' })) },
   { id: 'honeywell', title: 'A Honeywell thermostat', play: () => honeywell(inventHouse({ ...winter, id: 'honeywell', title: 'A Honeywell thermostat', clock: '19:30', outside: winterWeek(33), doing: 'heating' })) },
+  ...severalZones,
   { id: bare.id, title: bare.title, play: () => bare },
 ];

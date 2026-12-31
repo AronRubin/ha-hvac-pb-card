@@ -287,6 +287,14 @@ export const setupStyles = css`
     gap: 2px 4px;
     align-items: center;
   }
+  .zone > .pair:not(:first-child) {
+    margin-top: 8px;
+    grid-column: 1;
+  }
+  .item > .field {
+    grid-column: 1;
+    margin-bottom: 8px;
+  }
   .item > :is(small, .gone) {
     grid-column: 1 / -1;
     padding-inline: 2px;

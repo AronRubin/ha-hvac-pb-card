@@ -45,7 +45,7 @@ describe('Story', () => {
     const { story, said, findings } = await read('lockout');
     expect(said).toEqual(['Stopped by a fault', expect.stringMatching(/^Since /), 'fault']);
     expect(findings).toEqual([expect.stringMatching(/^Furnace locked out since /)]);
-    expect(story.ahead.every(({ call }) => call === undefined)).toBe(true);
+    expect(story.shown.ahead.every(({ call }) => call === undefined)).toBe(true);
   });
 
   it('never presents silence as rest', async () => {
@@ -72,7 +72,7 @@ describe('Story', () => {
     expect((await read('window-open')).findings).toEqual(['Bedroom window is open']);
     const { story } = await tell('window-open');
     story.house.openings[0]!.onPurpose = true;
-    const again = new (story.constructor as typeof import('../../src/analysis/Story.ts').Story)(story.house, [], undefined, story.now, story.formats);
+    const again = new (story.constructor as typeof import('../../src/analysis/Story.ts').Story)(story.house, [], story.now, story.formats);
     expect(again.findings).toEqual([]);
     expect(again.firstRead.verdict).toBe('Windows open on purpose');
   });
@@ -86,7 +86,7 @@ describe('Story', () => {
   it('claims nothing about usual without a week to learn from', async () => {
     const { story, said } = await read('only-a-thermostat');
     expect(said).toEqual(['Heating', '', 'plain']);
-    expect(story.ahead.every(({ call }) => call === undefined)).toBe(true);
+    expect(story.shown.ahead.every(({ call }) => call === undefined)).toBe(true);
   });
 
   it('does not judge an outdoor index whose scale it does not know', async () => {
@@ -151,10 +151,10 @@ describe('WeekLine', () => {
   });
 });
 
-describe('Story.held', () => {
+describe('Story.heldBy', () => {
   it('runs from the start of the chart to the next change, without gaps or repeats', async () => {
     const { story, now } = await tell('heating-evening');
-    const { held } = story;
+    const held = story.heldBy(story.zones[0]!);
     expect(held.at(-1)!.to).toBeGreaterThan(now);
     held.slice(1).forEach(({ from, low, high }, n) => {
       expect(from).toBe(held[n]!.to);
@@ -163,14 +163,14 @@ describe('Story.held', () => {
   });
 });
 
-describe('Story.expected', () => {
+describe('SystemStory.expected', () => {
   it('names the call and how long it should take', async () => {
     const { story } = await tell('cold-night');
-    expect(story.expected).toMatchObject({ call: 'heat' });
-    expect(story.expected!.duration).toBeGreaterThan(0);
+    expect(story.shown.expected).toMatchObject({ call: 'heat' });
+    expect(story.shown.expected!.duration).toBeGreaterThan(0);
   });
 
   it('expects nothing without a week to go by', async () => {
-    expect((await tell('only-a-thermostat')).story.expected).toBeUndefined();
+    expect((await tell('only-a-thermostat')).story.shown.expected).toBeUndefined();
   });
 });

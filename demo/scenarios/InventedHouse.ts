@@ -24,6 +24,8 @@ export interface HouseOptions {
   /** What the system should be doing at the moment the scenario stands at. */
   doing?: 'heating' | 'cooling' | 'idle';
   humidity?: Keyframes;
+  /** How many °F the sun and the people in it keep the house above the weather. More than usual makes it need cooling sooner. */
+  freeHeat?: number;
   /** Hours ago that the furnace stopped with a fault. */
   faultSince?: number;
   /** Hours ago that the thermostat went silent. */
@@ -112,6 +114,7 @@ export const sensor = (name: string, unit: string | undefined, past: [hoursAgo: 
  */
 export function inventHouse(options: HouseOptions): Scenario {
   const clock = hoursOf(options.clock);
+  const { freeHeat = FREE_HEAT } = options;
   const outsideAt = (h: number) => along(options.outside, h) + options.swing * Math.cos(((clock + h - 15) / 24) * 2 * Math.PI);
   const schedule = options.schedule.map(([from, held]) => ({ hour: hoursOf(from), from, held }));
   const heldAt = (h: number) => {
@@ -140,11 +143,11 @@ export function inventHouse(options: HouseOptions): Scenario {
     if (broken && action === 'heating') action = 'idle';
     since = action === ran ? since + STEP : 0;
     if (action === 'heating' && (ran !== 'heating' || Math.round(since * 60) % 15 === 0)) {
-      const needed = (held.low - outside - FREE_HEAT) / HOURS_TO_COOL / FURNACE_PER_HOUR + Math.max(0, held.low - temperature - 0.6) * 0.3;
+      const needed = (held.low - outside - freeHeat) / HOURS_TO_COOL / FURNACE_PER_HOUR + Math.max(0, held.low - temperature - 0.6) * 0.3;
       effort = FURNACE_STEPS.find((step) => step >= needed) ?? 1;
     }
     if (action !== 'heating') effort = 0;
-    temperature += STEP * ((outside + FREE_HEAT - temperature) / HOURS_TO_COOL + effort * FURNACE_PER_HOUR - (action === 'cooling' ? COOLER_PER_HOUR : 0));
+    temperature += STEP * ((outside + freeHeat - temperature) / HOURS_TO_COOL + effort * FURNACE_PER_HOUR - (action === 'cooling' ? COOLER_PER_HOUR : 0));
     const fanOn = options.fanSince !== undefined && at >= -options.fanSince;
     // The fan runs on for two minutes after a call.
     const runOn = action === 'idle' && since < 2 * STEP && minutes.length > 0;

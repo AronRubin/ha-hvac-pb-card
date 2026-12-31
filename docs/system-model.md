@@ -18,7 +18,7 @@ House
     Runs         kind of call, steps
 ```
 
-- Everything is a list, even when a version shows only the first entry.
+- Everything is a list.
 - A **System** is equipment joined by at least one **Circuit**. A furnace with AC is one system, a separate water heater another, and a combi boiler with floors and taps is one.
 - Comfort, **Load** and heat lost outdoors belong to the **House**, because several systems can heat it.
 - Shared equipment belongs to the system and is counted once, never once per zone or indoor head.
@@ -107,10 +107,22 @@ At most two things are open at once. In order: a fault, a thermostat that has go
 |---|---|---|
 | Thermostat silent | nothing reported for 30 minutes | `Findings.ts` |
 | Comfort | a room 3 °F or more from the target | `Comfort.ts` |
-| Hours ahead | expected work of 85% of the maximum, or 50% when that is 1.5 times what is expected now | `Story.ts` |
+| Hours ahead | for any system, expected work of 85% of the maximum, or 50% when that is 1.5 times what is expected now | `SystemStory.ts` |
 | Air | particles 9 and 35 µg/m³, CO₂ 1,000 and 2,000 ppm, US index 50 and 100 | `AirLevels.ts` |
 | Part due | 10% of its life left. Marked on the part; it opens nothing | `PartStatus.ts` |
 | Humidity | 30 to 50%, less when severe cold is coming | `HumidityBand.ts` |
+
+## Several zones and systems
+
+- **Zones on shared equipment** are one system. It does what any of its zones asks for, and nothing is counted twice. While one zone is silent and the others rest, what the equipment does is unknown.
+- **The first read** is one line when all systems do the same. Otherwise it names the ones that run: "Downstairs heating, low", or two that differ, "Downstairs heating, Upstairs cooling". With three or more at work it counts them. "Resting" means that all rest.
+- **The verdict** is the most pressing one, with the system's name in front unless it is true of all. That only a part of the house is as usual is not said.
+- **The equipment in the picture** is that of the system a fault is about, or else of the first in the list that is working. It goes by order and not by effort, so that it doesn't change over whenever one works a little harder. Seen up close, there is a button for each system. Stepping back lets the card choose again.
+- **Air** is drawn into the zones that call. When the fan runs and none calls, it goes to all. A zone of another system gets its air in that system's colour, without a duct.
+- **Comfort** compares each room with what its main zone holds. A zone without room sensors is known by its thermostat.
+- **The chart** has a lane for each system. The indoor line is the average of the zones, on a band from the coldest to the warmest.
+- **Equipment in a room** (a heater on the floor, a unit on the wall) is a system of its own, and a thermostat is enough. It is drawn in its room, and its air starts there and not at a vent. In a room that another zone heats it is a guest: the picture adds no room for it, and the room shows what that zone's thermostat measures. Each has a magnifier. Up close it shows what it does, its parts, what it measures and what it holds. A house with nothing but such units has no furnace or ducts in the picture. The outdoor part of a wall unit isn't drawn.
+- **Abbreviations** stand in for the names of zones and systems only where a name doesn't fit: in the rooms and the list of the picture, over the lanes of the chart and in its readout. The list of what is held then shows the abbreviation beside the full name. A system without a name of its own is shortened to its zones: "LR, B". Readers of the screen always get full names.
 
 ## Checked against the eight cases
 

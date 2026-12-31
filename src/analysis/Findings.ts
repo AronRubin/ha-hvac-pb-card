@@ -1,6 +1,7 @@
 import type { Formats } from '../Formats.ts';
 import type { House, PartKind, SystemReadings } from '../model/House.ts';
 import { valueOf } from '../model/Reading.ts';
+import type { ZoneReadings } from '../model/ZoneReadings.ts';
 import type { AirLevels } from './AirLevels.ts';
 import { MINUTE } from './Runs.ts';
 
@@ -13,6 +14,8 @@ export interface Finding {
   evidence: string;
   /** What it is about, so the flow picture can mark it. */
   about?: PartKind | 'opening';
+  /** The system it is about, unless it is about the whole house. */
+  system?: string;
   /** The openings the owner can say are open on purpose. */
   openings?: string[];
 }
@@ -22,11 +25,11 @@ const LONG_SILENCE = 30 * MINUTE;
 
 /** In the order they come forward. */
 export function findingsOf(house: House, air: AirLevels, now: number, formats: Formats): Finding[] {
-  const system = house.systems[0]!;
-  return [...faults(system, formats), ...silence(system, now, formats), ...openings(house, system, air)];
+  const zones = house.systems.flatMap((system) => system.zones.map((zone) => ({ zone, system: system.id })));
+  return [...house.systems.flatMap((system) => faults(system, zones.length > 1, formats)), ...silence(zones, now, formats), ...openings(house, air)];
 }
 
-function faults({ faults: listed, parts, zones }: SystemReadings, formats: Formats): Finding[] {
+function faults({ id, faults: listed, parts, zones }: SystemReadings, several: boolean, formats: Formats): Finding[] {
   const heater = (['burner', 'electric_heater'] as const).find((kind) => parts.has(kind));
   return listed
     .filter(({ present }) => valueOf(present))
@@ -38,31 +41,36 @@ function faults({ faults: listed, parts, zones }: SystemReadings, formats: Forma
         icon: 'flame' as const,
         title: `${name}${since}`,
         advice: 'Read the code on the thermostat or the equipment, then call your technician.',
-        evidence: `The equipment reports this itself.${temperature === undefined ? '' : ` The house is at ${formats.degrees(temperature)} now.`}`,
+        evidence: `The equipment reports this itself.${temperature === undefined ? '' : ` ${several ? zones[0]!.name : 'The house'} is at ${formats.degrees(temperature)} now.`}`,
+        system: id,
         ...(heater && { about: heater }),
       };
     });
 }
 
-function silence({ zones }: SystemReadings, now: number, formats: Formats): Finding[] {
-  const { activity, reporting } = zones[0]!;
-  const since = activity.changedAt?.getTime();
-  if (reporting || since === undefined || now - since < LONG_SILENCE) return [];
-  return [
-    {
-      kind: 'silence',
-      icon: 'thermometer',
-      title: `Thermostat silent for ${formats.duration(now - since)}`,
-      advice: 'The heating or cooling is probably still working. Check the thermostat’s screen and Wi-Fi, then its integration in Home Assistant.',
-      evidence: `Nothing has arrived since ${formats.time(since)}, so the card can’t tell what is running.`,
-    },
-  ];
+/** All of them silent at once have one cause, such as the maker's online service, and get one finding. */
+function silence(zones: readonly { zone: ZoneReadings; system: string }[], now: number, formats: Formats): Finding[] {
+  const silent = zones.flatMap(({ zone: { name, reporting, activity }, system }) => {
+    const since = activity.changedAt?.getTime();
+    return reporting || since === undefined || now - since < LONG_SILENCE ? [] : [{ name, system, since }];
+  });
+  const all = silent.length === zones.length;
+  return (all ? silent.slice(0, 1) : silent).map(({ name, system, since }) => ({
+    kind: 'silence',
+    icon: 'thermometer',
+    title: `${!all ? `${name} thermostat` : zones.length > 1 ? 'All thermostats' : 'Thermostat'} silent for ${formats.duration(now - since)}`,
+    advice: 'The heating or cooling is probably still working. Check the thermostat’s screen and Wi-Fi, then its integration in Home Assistant.',
+    evidence: `Nothing has arrived since ${formats.time(since)}, so the card can’t tell what is running.`,
+    system,
+  }));
 }
 
-function openings(house: House, { zones }: SystemReadings, air: AirLevels): Finding[] {
+function openings(house: House, air: AirLevels): Finding[] {
   const open = house.openings.filter((opening) => valueOf(opening.open) && !opening.onPurpose);
   if (!open.length) return [];
-  const activity = valueOf(zones[0]!.activity);
+  // Its own zone's equipment first, but air moves through a house, so any that runs counts.
+  const own = house.systems.filter(({ zones }) => zones.some(({ id }) => open.some(({ zone }) => zone === id)));
+  const activity = [...own, ...house.systems].map((system) => valueOf(system.activity)).find((one) => one === 'heating' || one === 'cooling');
   const names = open.map(({ name }) => name).join(' and ');
   const base = {
     kind: 'improvement' as const,
@@ -79,7 +87,7 @@ function openings(house: House, { zones }: SystemReadings, air: AirLevels): Find
         evidence: `Its sensor reports it open. ${air.outdoors.scale === 'pm25' ? `Fine particles outside are at ${Math.round(air.outdoors.now)} µg/m³` : `The outdoor index is ${Math.round(air.outdoors.now)}, and above 100 is poor`}.`,
       },
     ];
-  if (activity === 'heating' || activity === 'cooling')
+  if (activity)
     return [
       {
         ...base,

@@ -1,9 +1,9 @@
 import { html, nothing, svg, type SVGTemplateResult, type TemplateResult } from 'lit';
 import { LIMITS, type Level, type OutdoorReading } from '../analysis/AirLevels.ts';
 import { DUE } from '../analysis/PartStatus.ts';
+import { valueOf } from '../model/Reading.ts';
 import { SPAN } from '../analysis/Runs.ts';
 import type { Story } from '../analysis/Story.ts';
-import { valueOf } from '../model/Reading.ts';
 import { icon, type IconName } from './icons.ts';
 import { renderFact, type Row } from './Row.ts';
 import { hasPast, renderTrend, type TrendOptions } from './Trend.ts';
@@ -23,8 +23,8 @@ export class AirRow implements Row {
   }
 
   /** Whether there is anything at all to show. */
-  static hasSomething({ air, house, system }: Story): boolean {
-    return air.sensed || air.alsoOutdoors.length > 0 || system.parts.has('filter') || house.openings.length + house.exhaustFans.length > 0;
+  static hasSomething({ air, house }: Story): boolean {
+    return air.sensed || air.alsoOutdoors.length > 0 || house.systems.some(({ parts }) => parts.has('filter')) || house.openings.length + house.exhaustFans.length > 0;
   }
 
   get warning(): boolean {
@@ -38,7 +38,7 @@ export class AirRow implements Row {
     if (air.co2) return `${capital(STALE[air.co2.level])} air`;
     if (filterPasses !== undefined) return `Air filtered ${this.#about}${Math.round(filterPasses)}×`;
     if (air.outdoors) return `${capital(air.outdoors.level)} air outside`;
-    return this.#left === undefined ? 'No air sensor' : 'Filter';
+    return this.#story.filterLeft === undefined ? 'No air sensor' : 'Filter';
   }
 
   /** What is helping or harming, the most pressing first. */
@@ -48,14 +48,23 @@ export class AirRow implements Row {
     if (open.length) return open.length > 1 ? `${open.length} windows open` : `${open[0]} open`;
     if (air.exhaust.running.length) return 'Exhaust fan on';
     if (air.particles && air.co2 && air.co2.level !== 'good') return `But ${STALE[air.co2.level]}`;
-    const left = this.#left;
+    const left = this.#story.filterLeft;
     const filter = left === undefined ? '' : left <= DUE ? 'filter due' : `filter ${Math.round(left * 100)}% left`;
     const counted = !air.particles && !air.co2 && filterPasses !== undefined;
     return capital([counted && 'in 24 hours', filter].filter(Boolean).join(', '));
   }
 
-  get #left(): number | undefined {
-    return valueOf(this.#story.system.lives.get('filter') ?? { mark: 'unknown' });
+  /** How each filter stands. Several are told apart by the system they are in. */
+  #filters(): TemplateResult[] {
+    const { filterPasses, house: { systems } } = this.#story;
+    const passes = filterPasses !== undefined && `${this.#about}${Math.round(filterPasses)}× in 24 h`;
+    const several = systems.length > 1;
+    const each = systems.flatMap(({ name, lives }) => {
+      const left = valueOf(lives.get('filter') ?? { mark: 'unknown' });
+      return left === undefined ? [] : [{ name: several ? `Filter, ${name}` : 'Filter', says: left <= DUE ? 'due for a change' : `${Math.round(left * 100)}% left` }];
+    });
+    if (passes && (several || !each.length)) return [...each.map(({ name, says }) => renderFact('filter', name, says)), renderFact('filter', several ? 'All air filtered' : 'Filter', passes)];
+    return each.map(({ name, says }) => renderFact('filter', name, [says, passes].filter(Boolean).join(' · ')));
   }
 
   /** The count is only as good as the house's volume. */
@@ -100,15 +109,10 @@ export class AirRow implements Row {
   }
 
   detail = (width: number): TemplateResult => {
-    const { air, filterPasses } = this.#story;
+    const { air } = this.#story;
     const { trend } = this;
-    const left = this.#left;
     const { openings, exhaust, particles, co2, outdoors, alsoOutdoors } = air;
     const inRoom = (room: string | undefined) => (this.#story.house.rooms.length > 1 && room ? `, ${room}` : '');
-    const filter = [
-      left !== undefined && (left <= DUE ? 'due for a change' : `${Math.round(left * 100)}% left`),
-      filterPasses !== undefined && `${this.#about}${Math.round(filterPasses)}× in 24 h`,
-    ].filter(Boolean).join(' · ');
     return html`
       ${trend && hasPast(trend)
         ? html`<small>${particles ? `Fine particles, ${particles.room}` : `${outdoors!.scale === 'us_aqi' ? 'Air quality index' : 'Fine particles'} outside`}, last 12 hours</small>
@@ -120,7 +124,7 @@ export class AirRow implements Row {
         : renderFact('home', 'Indoor air', 'no particle sensor')}
       ${co2 ? renderFact('fresh', `CO₂${inRoom(co2.room)}`, `${this.#story.formats.number(co2.value)} ppm · ${STALE[co2.level]}`) : nothing}
       ${[...(outdoors ? [outdoors] : []), ...alsoOutdoors].map(renderOutdoors)}
-      ${filter ? renderFact('filter', 'Filter', filter) : nothing}
+      ${this.#filters()}
       ${openings.listed
         ? renderFact(openings.open.length ? 'window-open' : 'window', 'Windows',
             openings.open.length ? `${openings.open.join(', ')} open${openings.onPurpose ? ', on purpose' : ''}` : openings.known ? 'closed' : 'not all reporting', air.urgent && openings.open.length > 0)

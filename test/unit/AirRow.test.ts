@@ -9,7 +9,7 @@ import { renderRecent } from '../../src/view/Trend.ts';
 import { tell } from './invented.ts';
 
 /** The same moment in a house without rooms that measure anything. */
-const without = async (story: Story): Promise<Story> => new Story({ ...story.house, rooms: [] }, [], undefined, story.now, story.formats);
+const without = async (story: Story): Promise<Story> => new Story({ ...story.house, rooms: [] }, [], story.now, story.formats);
 
 describe('AirRow', () => {
   it('stays readable when neither the air nor the filter reports anything', async () => {

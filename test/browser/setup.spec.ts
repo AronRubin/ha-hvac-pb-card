@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-type Saved = { house: { systems: { zones: { entity: string }[]; parts?: { type: string }[] }[]; [key: string]: unknown }; [key: string]: unknown };
+type Saved = { house: { rooms?: object[]; systems: { zones: { entity: string }[]; parts?: { type: string }[] }[]; [key: string]: unknown }; [key: string]: unknown };
 
 /** Opens the dialog beside the card, and keeps what it saves. */
 const open = async (page: Page, query: string) => {
@@ -49,7 +49,8 @@ test('a room found in the home is one touch away, and the card shows it', async 
     { name: 'Office', temperature: ['sensor.office_temperature'], humidity: ['sensor.office_humidity'] },
     { name: 'Bedroom', temperature: ['sensor.bedroom_temperature'], co2: ['sensor.bedroom_co2'] },
   ]);
-  await expect(card.getByText('Rooms 68–69°')).toBeVisible();
+  // The thermostat upstairs has no room of its own yet, so it stands for its zone.
+  await expect(card.getByText('Rooms 67–69°')).toBeVisible();
   await expect(rooms.getByRole('button', { name: 'Add Office' })).toHaveCount(0);
 });
 
@@ -61,7 +62,56 @@ test('a separate thermostat is only added once its owner has said whose equipmen
   expect(await saved()).toBeUndefined();
   await heating.getByRole('button', { name: 'No, its own equipment' }).click();
   expect((await saved()).house.systems).toMatchObject([{}, { zones: [{ entity: 'climate.office' }], parts: [{ type: 'air_conditioner' }] }]);
-  await expect(heating.getByText('The card shows only the first thermostat so far')).toBeVisible();
+});
+
+test('with a second thermostat the dialog asks which one decides in a room, where it is and how to show them', async ({ page }) => {
+  const { section, card, saved } = await open(page, 'scenario=two-zones&setup=open');
+  await expect(card.locator('.zones p')).toHaveCount(2);
+  const rooms = await section('Rooms');
+  await rooms.locator('summary').filter({ hasText: /^\s*Study/ }).click();
+  const decides = rooms.locator('details[open]').getByLabel('Main thermostat');
+  await expect(decides).toHaveValue('climate.downstairs');
+  await decides.selectOption({ label: 'Upstairs' });
+  expect((await saved()).house.rooms![2]).toMatchObject({ name: 'Study', zones: ['climate.upstairs', 'climate.downstairs'] });
+  const heating = await section('Heating and cooling');
+  await heating.getByLabel('Where in the picture').first().selectOption({ label: 'Upstairs' });
+  expect((await saved()).house.systems[0]!.zones[0]).toMatchObject({ entity: 'climate.downstairs', floor: 'upper' });
+  const look = await section('Look');
+  await look.getByLabel('Zones in the picture').selectOption({ label: 'A list' });
+  expect((await saved()).zones_as).toBe('list');
+  await expect(card.locator('.zone-list p')).toHaveCount(2);
+});
+
+test('an abbreviation is suggested, can be replaced, and is not refused when another has it', async ({ page }) => {
+  const { section, card, saved } = await open(page, 'scenario=four-zones&setup=open&width=344');
+  const heating = await section('Heating and cooling');
+  const short = heating.getByLabel('Abbreviation');
+  await expect(short.nth(2)).toHaveAttribute('placeholder', 'B');
+  await fill(short.nth(2), 'BR');
+  expect((await saved()).house.systems[0]!.zones[2]).toMatchObject({ entity: 'climate.bedrooms', abbreviation: 'BR' });
+  await expect(card.locator('.zones span').nth(1)).toHaveText('BR');
+  await fill(short.nth(1), 'br');
+  await expect(heating.getByText('Bedrooms has the same one.')).toBeVisible();
+});
+
+test('a heater can be moved to a room of its own, and made a unit on the wall', async ({ page }) => {
+  const { section, card, saved } = await open(page, 'scenario=space-heater&setup=open');
+  const heating = await section('Heating and cooling');
+  await expect(card.locator('.zones p')).toHaveCount(0);
+  await heating.getByLabel('Which room is it in?').selectOption({ label: 'A room of its own' });
+  await expect(card.locator('.zones p')).toHaveCount(2);
+  await heating.getByLabel('What kind of equipment is it?').nth(1).selectOption({ label: 'A unit on a room’s wall' });
+  await expect(card.locator('.look.wall_unit')).toHaveCount(1);
+  expect((await saved()).house.systems[1]).toEqual({ kind: 'wall_unit', zones: [{ entity: 'climate.study_heater', name: 'Study heater' }] });
+});
+
+test('with one thermostat the dialog asks nothing about zones', async ({ page }) => {
+  const { section } = await open(page, 'scenario=heating-evening&setup=open');
+  const rooms = await section('Rooms');
+  await rooms.locator('summary').filter({ hasText: /^\s*Study/ }).click();
+  await expect(rooms.getByLabel('Main thermostat')).toHaveCount(0);
+  await expect((await section('Heating and cooling')).getByLabel('Abbreviation')).toHaveCount(0);
+  await expect((await section('Look')).getByLabel('Zones in the picture')).toHaveCount(0);
 });
 
 test('unticking a part takes it out of the picture, and ticking it again brings its sensor back', async ({ page }) => {

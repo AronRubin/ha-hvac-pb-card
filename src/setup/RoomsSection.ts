@@ -1,13 +1,18 @@
-import { html, type TemplateResult } from 'lit';
+import { html, nothing, type TemplateResult } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { ROOM_SENSORS, type RoomReading } from '../home-assistant/HomeSearch.ts';
 import { sensorsOf, type RoomConfig } from '../HvacCardConfig.ts';
 import { icon } from '../view/icons.ts';
 import { ANYTHING } from './HeatingSection.ts';
-import { count, inShort, type Section, type Setup } from './Section.ts';
+import type { RoomKind } from '../model/RoomKind.ts';
+import { count, inShort, zonesIn, type Section, type Setup } from './Section.ts';
 
 const READINGS: [RoomReading, label: string][] = [['temperature', 'Temperature'], ['humidity', 'Humidity'], ['particles', 'Fine particles (PM2.5)'], ['co2', 'CO₂']];
 const TOGETHER: Partial<Record<RoomReading, string>> = { temperature: 'Several are averaged.', humidity: 'Several are averaged.', particles: 'Of several, the highest counts.', co2: 'Of several, the highest counts.' };
+
+const KINDS: [RoomKind | '', words: string][] = [
+  ['', 'By its name'], ['living', 'Living room'], ['bedroom', 'Bedroom'], ['study', 'Study'], ['kitchen', 'Kitchen or dining room'], ['other', 'Something else'],
+];
 
 const sensorsIn = (room: RoomConfig) => READINGS.flatMap(([reading]) => sensorsOf(room[reading]));
 
@@ -38,7 +43,8 @@ export class RoomsSection implements Section {
     const rooms = this.#rooms;
     if (rooms.length) return inShort(rooms.map(({ name }) => name));
     const found = this.#found.length;
-    return found ? `None yet, ${found} found in your home` : 'None, so the thermostat stands for the whole house';
+    if (found) return `None yet, ${found} found in your home`;
+    return zonesIn(this.#setup).length > 1 ? 'None, so each thermostat stands for its zone' : 'None, so the thermostat stands for the whole house';
   }
 
   get attention(): boolean {
@@ -61,6 +67,21 @@ export class RoomsSection implements Section {
     return `Room ${n}`;
   }
 
+  /** With one thermostat it holds the temperature of every room, and there is only one room in the picture. */
+  #zone({ zones = [], kind }: RoomConfig, n: number): TemplateResult | typeof nothing {
+    const { draft, fields, change } = this.#setup;
+    const all = zonesIn(this.#setup);
+    if (all.length < 2) return nothing;
+    const main = zones.find((zone) => all.some(([entity]) => entity === zone));
+    return html`<div class="pair">
+      ${fields.choice({
+        label: 'Main thermostat', value: main, options: [['', 'Not said'], ...all],
+        change: (next) => change(draft.set(['house', 'rooms', n, 'zones'], next ? [next, ...zones.filter((zone) => zone !== next)] : undefined)),
+      })}
+      ${fields.choice({ label: 'What kind of room?', value: kind, options: KINDS, change: (next) => change(draft.set(['house', 'rooms', n, 'kind'], next)) })}</div>
+      <small>${main ? 'The room is too warm or too cold by what this thermostat holds. The kind of room picks the furniture in the picture.' : 'Until you say, the card goes by the first thermostat.'}</small>`;
+  }
+
   #room(room: RoomConfig, n: number): TemplateResult {
     const { draft, search, fields, change } = this.#setup;
     const path = ['house', 'rooms', n] as const;
@@ -70,6 +91,7 @@ export class RoomsSection implements Section {
       <summary><span><b>${room.name}</b><small class=${gone ? 'warning' : ''}>${gone ? 'A sensor is gone' : given.length ? given.join(', ') : `${count(0, 'sensor')} yet`}</small></span></summary>
       <div class="inside">
         ${fields.text({ label: 'Name', value: room.name, change: (name) => name && change(draft.set([...path, 'name'], name)) })}
+        ${this.#zone(room, n)}
         ${READINGS.map(([reading, label]) => {
           const values = sensorsOf(room[reading]);
           return fields.entities({

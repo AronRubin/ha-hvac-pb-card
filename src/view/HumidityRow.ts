@@ -2,7 +2,6 @@ import { html, type TemplateResult } from 'lit';
 import { SPAN } from '../analysis/Runs.ts';
 import type { Story } from '../analysis/Story.ts';
 import type { Switchable } from '../model/House.ts';
-import type { Series } from '../model/Series.ts';
 import type { IconName } from './icons.ts';
 import type { Row } from './Row.ts';
 import { renderTrend, type TrendLane, type TrendOptions } from './Trend.ts';
@@ -26,15 +25,16 @@ export class HumidityRow implements Row {
     const lane = (icon: IconName, colour: string) => ({ name, past }: Switchable): TrendLane => ({
       name, icon, colour, runs: past.stretches(story.now - SPAN, story.now).filter(({ value }) => value),
     });
-    const cooling = story.runs.of('cool');
+    const several = story.systems.length > 1;
+    const cooling = story.systems.map(({ system, runs }) => ({ name: `${several ? `${system.name} cooling` : 'Cooling'}, dries the air`, runs: runs.of('cool') }));
     // One that never says when it runs must not be counted as never running.
-    const telling = story.system.humidifiers.filter(({ past }) => past.points.some(({ value }) => value !== undefined));
+    const telling = story.house.systems.flatMap(({ humidifiers }) => humidifiers).filter(({ past }) => past.points.some(({ value }) => value !== undefined));
     this.#lanes = [
       ...telling.map(lane('drop', 'var(--cool)')).map((humidifier) => ({ ...humidifier, glance: true })),
       ...story.house.exhaustFans.map(lane('fan', 'var(--ink-2)')),
-      ...(cooling.length ? [{ name: 'Cooling, dries the air', icon: 'snow' as const, colour: 'var(--cool)', runs: cooling }] : []),
+      ...cooling.filter(({ runs }) => runs.length).map((ran) => ({ ...ran, icon: 'snow' as const, colour: 'var(--cool)' })),
     ];
-    this.#humidified = telling.length ? this.#lanes[0]!.runs.length : 0;
+    this.#humidified = this.#lanes.slice(0, telling.length).reduce((sum, { runs }) => sum + runs.length, 0);
   }
 
   get warning(): boolean {
@@ -57,7 +57,7 @@ export class HumidityRow implements Row {
     const { now, formats } = this.#story;
     const { low, high } = this.#reading.band;
     return {
-      now, formats, series: this.#past(), least: 24, name: percent, lanes: this.#lanes,
+      now, formats, series: this.#reading.past, least: 24, name: percent, lanes: this.#lanes,
       band: [{ from: now - SPAN, to: now, low, high }], description: this.#description(),
     };
   }
@@ -66,12 +66,6 @@ export class HumidityRow implements Row {
     ${renderTrend(this.trend, width)}
     <p class="note">${this.#advice()}</p>`;
 
-  #past(): Series<number> {
-    const { room } = this.#reading;
-    if (room === undefined) return this.#story.system.zones[0]!.humidities;
-    return this.#story.house.rooms.find(({ name }) => name === room)!.humidities;
-  }
-
   #description(): string {
     const ran = this.#lanes.map(({ name, runs }) => `${name} ran ${runs.length} times`).join(', ');
     return `Humidity over the last 12 hours, now ${percent(this.#reading.value)}.${ran ? ` ${ran}.` : ''}`;
@@ -79,7 +73,7 @@ export class HumidityRow implements Row {
 
   #advice(): string {
     const { band, dampness, coldest } = this.#reading;
-    const { formats, system } = this.#story;
+    const { formats, house } = this.#story;
     const high = Math.round(band.high);
     switch (dampness) {
       case 'high for the cold': {
@@ -91,7 +85,7 @@ export class HumidityRow implements Row {
       case 'a little damp':
         return '30 to 50% is the usual advice. Up to 60% is no harm for a while.';
       case 'dry':
-        return `Dry air is mostly a matter of comfort.${system.humidifiers.length ? ` The humidifier can go up to ${high}% in this weather.` : ''}`;
+        return `Dry air is mostly a matter of comfort.${house.systems.some(({ humidifiers }) => humidifiers.length) ? ` The humidifier can go up to ${high}% in this weather.` : ''}`;
       case 'good':
         return `${Math.round(band.low)} to ${high}% suits this weather.`;
     }

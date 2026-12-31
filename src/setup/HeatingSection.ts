@@ -2,12 +2,14 @@ import { html, nothing, type TemplateResult } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import type { Equipment } from '../home-assistant/HomeSearch.ts';
 import { EQUIPMENT } from '../home-assistant/KnownEntities.ts';
-import { isKnownPart, PART_KINDS, type NamedEntity, type PartConfig, type SourceConfig, type SystemConfig } from '../HvacCardConfig.ts';
+import { isKnownPart, PART_KINDS, type NamedEntity, type PartConfig, type SourceConfig, type SystemConfig, type ZoneConfig } from '../HvacCardConfig.ts';
+import { Abbreviations, LONGEST } from '../model/Abbreviations.ts';
+import type { UnitKind } from '../model/House.ts';
 import { TYPICAL } from '../model/Typical.ts';
 import type { Draft } from './Draft.ts';
 import type { Filter, Offer } from './Fields.ts';
 import { PART_NAME, partPicture } from './partPictures.ts';
-import { count, inShort, type Section, type Setup } from './Section.ts';
+import { count, inShort, zonesIn, type Section, type Setup } from './Section.ts';
 
 const THERMOSTAT: Filter[] = [{ domain: 'climate' }];
 const PERCENT: Filter[] = [{ domain: 'sensor', unit_of_measurement: '%' }];
@@ -22,9 +24,17 @@ const RUNS: Filter[] = [{ domain: ['binary_sensor', 'humidifier', 'switch', 'fan
 const PROBLEM: Filter[] = [{ domain: 'binary_sensor' }];
 export const ANYTHING: Filter[] = [{ domain: ['sensor', 'binary_sensor'] }];
 
+/** What a unit in a room can be made of. Anything else that was ticked before stays in sight. */
+const UNIT_PARTS: Record<UnitKind, readonly PartConfig['type'][]> = {
+  space_heater: ['electric_heater', 'burner', 'fan'],
+  wall_unit: ['heat_pump', 'air_conditioner', 'fan', 'filter'],
+};
+
 const INSTEAD_OF: Partial<Record<PartConfig['type'], PartConfig['type']>> = { heat_pump: 'air_conditioner', air_conditioner: 'heat_pump' };
 
 const thermostatsOf = (system: SystemConfig) => system.zones.map(({ entity }) => entity);
+/** Whether it stands in the room of a zone that something else serves. */
+const isGuest = ({ kind, zone, zones }: SystemConfig) => Boolean(kind && zone && zones.length === 1);
 const withoutZones = ({ zones: _, ...rest }: SystemConfig) => JSON.stringify(rest);
 
 /** The systems: which thermostats control them, what they are made of, and which sensors say how they are doing. */
@@ -65,7 +75,6 @@ export class HeatingSection implements Section {
     const used = systems.flatMap(thermostatsOf);
     const offers = search.thermostats.filter(({ entity }) => !used.includes(entity) && entity !== this.#asking);
     return html`
-      ${used.length > 1 ? html`<p class="tip">The card shows only the first thermostat so far. The others are saved for when it can show more.</p>` : nothing}
       ${systems.map((system, n) => this.#system(system, n))}
       ${this.#asking ? this.#question(this.#asking) : nothing}
       <fieldset>
@@ -117,13 +126,18 @@ export class HeatingSection implements Section {
       ...search.problems(thermostatsOf(system)).filter(({ entity }) => !known.has(entity)).map((candidate) => ({ ...candidate, item: { entity: candidate.entity } })),
     ];
     return html`<div class="system">
-      ${this.#systems.length > 1 ? html`<h4>${this.#nameOf(system.zones[0]!)}</h4>` : nothing}
+      ${this.#systems.length > 1 ? html`<h4>${system.name ?? inShort(system.zones.map((zone) => this.#nameOf(zone)), 2)}</h4>` : nothing}
       ${system.zones.map((zone, z) => this.#zone(system, n, zone, z))}
+      ${this.#systems.length > 1 && system.zones.length > 1
+        ? html`<div class="pair">${fields.text({ label: 'Name of this system', value: system.name, placeholder: inShort(system.zones.map((zone) => this.#nameOf(zone)), 2), change: (name) => change(draft.set([...path, 'name'], name)) })}
+          ${system.name || system.abbreviation ? this.#abbreviation(path, system.abbreviation, n) : nothing}</div>`
+        : nothing}
+      ${this.#whatKind(system, path)}
       <fieldset>
         <legend>What does it have?</legend>
         ${parts.length && !found.tested ? html`<small>Ticked from what the thermostat’s integration says. This card was never tried with that integration, so please check.</small>` : nothing}
-        ${this.#aboutHeat(parts, found)}
-        <div class="tiles">${PART_KINDS.map((kind) => {
+        ${system.kind ? nothing : this.#aboutHeat(parts, found)}
+        <div class="tiles">${PART_KINDS.filter((kind) => !system.kind || UNIT_PARTS[system.kind].includes(kind) || parts.some(({ type }) => type === kind)).map((kind) => {
           const at = parts.findIndex(({ type }) => type === kind);
           // One unit outdoors either only cools or does both.
           const kept = parts.filter(({ type }) => type !== INSTEAD_OF[kind]);
@@ -149,6 +163,33 @@ export class HeatingSection implements Section {
     </div>`;
   }
 
+  /** Whether it stands in the middle of the house or in a room, and then in which. */
+  #whatKind({ kind, zone, zones: own }: SystemConfig, path: readonly (string | number)[]): TemplateResult {
+    const { draft, fields, change } = this.#setup;
+    const others = this.#systems.filter((system) => system.zones !== own && !isGuest(system)).flatMap(({ zones }) => zones);
+    return html`<div class="pair">
+      ${fields.choice({
+        label: 'What kind of equipment is it?', value: kind,
+        options: [['', 'A furnace or air handler with ducts'], ['space_heater', 'A heater standing in a room'], ['wall_unit', 'A unit on a room’s wall']],
+        change: (next) => change(next ? draft.set([...path, 'kind'], next) : draft.set([...path, 'kind'], undefined).set([...path, 'zone'], undefined)),
+      })}
+      ${kind && own.length === 1 && others.length ? fields.choice({
+        label: 'Which room is it in?', value: zone, change: (next) => change(draft.set([...path, 'zone'], next)),
+        options: [['', 'A room of its own'], ...others.map((other): [string, string] => [other.entity, `One served by ${this.#nameOf(other)}`])],
+      }) : nothing}</div>`;
+  }
+
+  /** Suggested from the name. The owner's own is kept even when another has the same, but not without a word. */
+  #abbreviation(path: readonly (string | number)[], value: string | undefined, n: number, z?: number): TemplateResult {
+    const { draft, search, fields, change } = this.#setup;
+    const all = Abbreviations.for(this.#systems, (entity) => search.nameOf(entity));
+    const [suggestion, same] = [all.suggestion(n, z), all.sameAs(n, z)];
+    return fields.text({
+      label: 'Abbreviation', value: value === undefined ? undefined : String(value), longest: LONGEST, ...(suggestion && { placeholder: suggestion }),
+      ...(same && { help: `${same} has the same one.` }), change: (next) => change(draft.set([...path, 'abbreviation'], next)),
+    });
+  }
+
   /** What the owner has to add because no thermostat says it for certain. */
   #aboutHeat(parts: readonly PartConfig[], { heat }: Equipment): TemplateResult | typeof nothing {
     const has = (...kinds: PartConfig['type'][]) => parts.some(({ type }) => kinds.includes(type));
@@ -167,13 +208,16 @@ export class HeatingSection implements Section {
       <div class="inside titled">${list}</div></details>`;
   }
 
-  #zone(system: SystemConfig, n: number, { entity, name }: NamedEntity, z: number): TemplateResult {
+  #zone(system: SystemConfig, n: number, { entity, name, floor, abbreviation }: ZoneConfig, z: number): TemplateResult {
     const { draft, search, fields, change } = this.#setup;
     const zones = ['house', 'systems', n, 'zones'] as const;
     return html`<div class="zone"><div class="pair">
       ${fields.entity({ label: 'Thermostat', filter: THERMOSTAT, value: entity, change: (next) => this.#replace(system, n, z, next) })}
       ${fields.text({ label: 'Called', value: name, placeholder: search.nameOf(entity), change: (next) => change(draft.set([...zones, z, 'name'], next)) })}</div>
       ${fields.remove(this.#nameOf({ entity, ...(name && { name }) }), () => change(system.zones.length > 1 ? draft.remove(zones, z) : draft.remove(['house', 'systems'], n)))}
+      ${zonesIn(this.#setup).length > 1 ? html`<div class="pair">${this.#abbreviation([...zones, z], abbreviation, n, z)}
+        ${draft.config.zones_as !== 'list' && !isGuest(system) ? fields.choice({ label: 'Where in the picture', value: floor, options: [['', 'By its name'], ['upper', 'Upstairs'], ['lower', 'Downstairs']], change: (next) => change(draft.set([...zones, z, 'floor'], next)) }) : nothing}</div>`
+        : nothing}
     </div>`;
   }
 

@@ -68,14 +68,22 @@ export class Series<T> {
     return new Series(times.map((at) => ({ at, value: combine(this.at(at), other.at(at)) })));
   }
 
-  /** Several series of the same thing as one. A silent one is left out, and only when all are is the result unknown. */
-  static together(all: readonly Series<number>[], combine: (values: number[]) => number): Series<number> {
+  /** Several series of the same thing as one that changes whenever any of them does. */
+  static combined<T, V>(all: readonly Series<T>[], combine: (values: (T | undefined)[]) => V | undefined): Series<V> {
     const times = [...new Set(all.flatMap(({ points }) => points.map(({ at }) => at)))].sort((a, b) => a - b);
-    return new Series(times.map((at) => {
-      const values = all.map((series) => series.at(at)).filter((value) => value !== undefined);
-      return { at, value: values.length ? combine(values) : undefined };
-    }));
+    return new Series(times.map((at) => ({ at, value: combine(all.map((series) => series.at(at))) })));
   }
+
+  /** Several series of numbers as one. A silent one is left out, and only when all are is the result unknown. */
+  static together(all: readonly Series<number>[], combine: (values: number[]) => number): Series<number> {
+    return Series.combined(all, (each) => {
+      const values = each.filter((value) => value !== undefined);
+      return values.length ? combine(values) : undefined;
+    });
+  }
+
+  static readonly mean = (all: readonly Series<number>[]): Series<number> =>
+    all.length === 1 ? all[0]! : Series.together(all, (values) => values.reduce((sum, value) => sum + value, 0) / values.length);
 
   /** Time-weighted average of the known part, with the share of the span that was known. */
   static average(series: Series<number>, from: number, to: number): { value: number; known: number } | undefined {

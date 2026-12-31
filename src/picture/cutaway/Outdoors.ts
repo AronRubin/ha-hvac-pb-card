@@ -27,7 +27,6 @@ const STORM: Record<Daylight, Shades> = {
 const ABOVE = 160;
 /** Nearer to the ground than this, stars are lost in the haze. */
 const STARS_TO = 190;
-const GROUND = 284;
 const WIDTH = 440;
 
 /** Scattered but always the same, so drops neither line up nor jump. */
@@ -45,13 +44,18 @@ export class Outdoors {
   readonly #facts: FlowFacts;
   readonly #weather: Weather;
   readonly #height: number;
+  readonly #ground: number;
+  /** How much lower the ground lies than under a house of one storey. */
+  readonly #lower: number;
   readonly #shades: Shades;
   /** Whether light words or dark ones read on this sky. */
   readonly dark: boolean;
   /** Whether the lamp is on indoors. */
   readonly lampLit: boolean;
 
-  constructor(facts: FlowFacts, height: number) {
+  constructor(facts: FlowFacts, height: number, ground: number, lower: number) {
+    this.#ground = ground;
+    this.#lower = lower;
     const { weather, daylight } = facts;
     this.#facts = facts;
     this.#weather = weather;
@@ -80,12 +84,12 @@ export class Outdoors {
       ${feels === 'cold' ? wash('#7fb4ea', 0.16) : feels === 'hot' ? wash('#ffb45c', 0.2) : nothing}
       ${this.#sky()}
       ${this.#hills()}
-      ${outdoorAir && outdoorAir.level !== 'good' ? wash('#c08a45', outdoorAir.level === 'poor' ? 0.42 : 0.16, GROUND) : nothing}
+      ${outdoorAir && outdoorAir.level !== 'good' ? wash('#c08a45', outdoorAir.level === 'poor' ? 0.42 : 0.16, this.#ground) : nothing}
       ${this.#weather.cover === 'fog'
         ? [70, 130, 190, 240].map((y, n) => svg`<rect y=${y - 16} width=${WIDTH} height="72" fill="url(#fog)" opacity=${this.dark ? 0.16 : 0.4 + n * 0.06} />`)
         : nothing}
       ${this.dark && this.#busy ? svg`<rect y=${-ABOVE} width=${WIDTH} height=${ABOVE + 150} fill="url(#shade)" />` : nothing}
-      ${this.#ground()}`;
+      ${this.#earth()}`;
   }
 
   #sky(): Drawing {
@@ -121,13 +125,13 @@ export class Outdoors {
 
   #rain(drops: number): Drawing {
     const d = Array.from({ length: drops }, (_, n) =>
-      `M${(scatter(n, 1) * 446).toFixed(1)} ${(scatter(n, 2) * (GROUND + 80) - 80).toFixed(1)}l-3.5 11`).join('');
+      `M${(scatter(n, 1) * 446).toFixed(1)} ${(scatter(n, 2) * (this.#ground + 80) - 80).toFixed(1)}l-3.5 11`).join('');
     return svg`<path d=${d} stroke=${this.dark ? '#e8f2ff' : '#5f7c96'} stroke-width="1.3" stroke-linecap="round" opacity=".55" />`;
   }
 
   #snow(flakes: number): Drawing {
     return svg`<g fill="#fff" opacity=".9">${Array.from({ length: flakes }, (_, n) => svg`<circle cx=${(scatter(n, 3) * WIDTH).toFixed(1)}
-      cy=${(scatter(n, 4) * (GROUND + 80) - 80).toFixed(1)} r=${1.1 + (n % 3) * 0.55} />`)}</g>`;
+      cy=${(scatter(n, 4) * (this.#ground + 80) - 80).toFixed(1)} r=${1.1 + (n % 3) * 0.55} />`)}</g>`;
   }
 
   /** Hills and trees, tinted by the season it feels like. */
@@ -136,20 +140,20 @@ export class Outdoors {
     const [far, near] = this.dark
       ? ['#26364a', '#15212f']
       : { cold: ['#b3c3cd', '#7f959b'], mild: ['#a5c3bf', '#7fa07d'], hot: ['#c9bf95', '#9a9a62'] }[feels];
-    return svg`
+    return svg`<g transform="translate(0 ${this.#lower})">
       <path d="M0 236C60 208 120 226 190 214S330 192 440 222V300H0Z" fill=${far} opacity=".75" />
       <g fill=${near}><path d="M0 268C70 250 150 262 230 258S370 250 440 262V300H0Z" />
         ${([[18, 268, 0.95], [44, 272, 0.62], [424, 270, 1.05], [400, 274, 0.6]] as const).map(
           ([x, y, size]) => svg`<g transform="translate(${x} ${y}) scale(${size}) ${this.#weather.windy ? 'skewX(-9)' : ''}">
             <path d="M0 -58L9 -38H5L14 -20H8L18 0H-18L-8 -20H-14L-5 -38H-9Z" />
             ${this.snowy ? svg`<path d="M0 -58L9 -38Q0 -43 -9 -38ZM5 -38L14 -20Q0 -27 -14 -20L-5 -38Z" fill="#fff" opacity=".9" />` : nothing}</g>`,
-        )}</g>`;
+        )}</g></g>`;
   }
 
-  #ground(): Drawing {
+  #earth(): Drawing {
     const { snowy } = this;
-    return svg`<path d="M0 ${GROUND}H440V${this.#height}H0Z" fill="url(#earth)" />
-      <path d="M0 ${GROUND}H440" stroke=${snowy ? '#fff' : this.#facts.feels === 'cold' ? '#a9bcb4' : 'var(--grass)'} stroke-width=${snowy ? 9 : 5} />`;
+    return svg`<path d="M0 ${this.#ground}H440V${this.#height}H0Z" fill="url(#earth)" />
+      <path d="M0 ${this.#ground}H440" stroke=${snowy ? '#fff' : this.#facts.feels === 'cold' ? '#a9bcb4' : 'var(--grass)'} stroke-width=${snowy ? 9 : 5} />`;
   }
 
   /** Clouds, rain or haze lie where the words are, so the sky behind the words needs shade to keep them readable. */

@@ -1,16 +1,16 @@
-import { activityOf, FirstRead } from '../FirstRead.ts';
+import { FirstRead } from '../FirstRead.ts';
 import type { Formats } from '../Formats.ts';
-import type { ForecastHour, House, SystemReadings } from '../model/House.ts';
+import type { ForecastHour, House, Opening } from '../model/House.ts';
 import { valueOf } from '../model/Reading.ts';
-import { Series } from '../model/Series.ts';
-import { CUBIC_FOOT } from '../model/Typical.ts';
-import { gapTo } from '../model/ZoneReadings.ts';
+import type { Series } from '../model/Series.ts';
+import type { ZoneReadings } from '../model/ZoneReadings.ts';
 import { AirLevels } from './AirLevels.ts';
-import { Comfort } from './Comfort.ts';
+import { Comfort, mainZoneOf } from './Comfort.ts';
 import { findingsOf, type Finding } from './Findings.ts';
 import { HumidityBand, type Dampness } from './HumidityBand.ts';
 import { partsOf, type PartStatus } from './PartStatus.ts';
-import { HOUR, MINUTE, Runs, SPAN } from './Runs.ts';
+import { HOUR, MINUTE, SPAN } from './Runs.ts';
+import { SystemStory } from './SystemStory.ts';
 import type { HourAhead, WeekLine } from './WeekLine.ts';
 
 export type Section = 'chart' | 'comfort' | 'humidity' | 'air';
@@ -23,53 +23,66 @@ export interface Held {
   high: number;
 }
 
-/** Expected work this near the maximum always matters. */
-const NEAR_MAXIMUM = 0.85;
-/** Otherwise it must be at least this much, and this many times the work expected now. */
-const HARD_WORK = 0.5;
-const TIMES_NOW = 1.5;
+export interface HumidityReading {
+  value: number;
+  past: Series<number>;
+  /** The room or zone it was read in. Left out when the one thermostat stands for the house. */
+  room?: string;
+  band: HumidityBand;
+  dampness: Dampness;
+  coldest?: number;
+}
+
 const MOST_OPEN = 2;
+
+export interface StoryOptions {
+  /** What each system's past week suggests, in the order of the systems. */
+  lines?: readonly (WeekLine | undefined)[];
+  /** The system whose equipment the owner wants to see. */
+  shown?: string | undefined;
+}
 
 /** Everything the card says about one moment. Themes and rows draw it; none of them work anything out. */
 export class Story {
   readonly house: House;
   readonly now: number;
   readonly formats: Formats;
-  readonly system: SystemReadings;
-  /** The last 24 hours. */
-  readonly day: Runs;
-  /** The 12 hours the chart shows. */
-  readonly runs: Runs;
-  readonly ahead: HourAhead[];
+  readonly systems: readonly SystemStory[];
+  /**
+   * The one drawn in the middle of the house: the one a fault is about, else the first at work, unless the owner chose.
+   * Equipment that stands in a room is drawn there, so it is only this one where the house has nothing else.
+   */
+  readonly shown: SystemStory;
+  /** Every zone in the house, whichever system serves it. */
+  readonly zones: readonly ZoneReadings[];
   readonly aheadMatters: boolean;
   readonly comfort: Comfort;
   readonly air: AirLevels;
-  readonly humidity?: { value: number; room?: string; band: HumidityBand; dampness: Dampness; coldest?: number };
+  readonly humidity?: HumidityReading;
   readonly findings: Finding[];
   readonly firstRead: FirstRead;
+  /** The parts of the system that is shown. */
   readonly parts: PartStatus[];
   /** What opens by itself, most pressing first. */
   readonly comesForward: ReadonlySet<Section>;
 
-  constructor(house: House, forecast: readonly ForecastHour[], line: WeekLine | undefined, now: number, formats: Formats) {
+  constructor(house: House, forecast: readonly ForecastHour[], now: number, formats: Formats, { lines = [], shown }: StoryOptions = {}) {
     this.house = house;
     this.now = now;
     this.formats = formats;
-    this.system = house.systems[0]!;
-    this.day = new Runs(this.system, now - 24 * HOUR, now);
-    this.runs = new Runs(this.system, now - SPAN, now);
     const next = forecast.filter(({ at }) => at > now - HOUR && at < now + SPAN);
-    // Equipment that has shut itself off won't follow the weather, so nothing is expected of it.
-    const stopped = this.system.faults.some(({ present }) => valueOf(present));
-    this.ahead = (!stopped && line?.ahead(next)) || next.map(({ at, temperature }) => ({ at, temperature, share: 0 }));
-    this.aheadMatters = this.#aheadMatters(line);
+    this.systems = house.systems.map((system, n) => new SystemStory(system, next, lines[n], now));
+    this.zones = house.systems.flatMap(({ zones }) => zones);
+    const outside = valueOf(house.weather.temperature);
+    this.aheadMatters = this.systems.some((system) => system.aheadMatters(outside));
     this.comfort = new Comfort(house);
     this.air = new AirLevels(house, now);
     const humidity = this.#humidity(forecast);
     if (humidity) this.humidity = humidity;
     this.findings = findingsOf(house, this.air, now, formats).slice(0, MOST_OPEN);
-    this.firstRead = new FirstRead(house, line, this.air, this.findings, formats, this.#justEnded());
-    this.parts = partsOf(this.system, this.activity, this.findings, formats);
+    this.shown = this.#mostTelling(shown);
+    this.firstRead = new FirstRead(house, this.systems, this.air, this.findings, formats);
+    this.parts = partsOf(this.shown.system, this.shown.activity, this.findings, formats);
 
     const sections: Section[] = [];
     if (this.air.urgent) sections.push('air');
@@ -78,49 +91,25 @@ export class Story {
     this.comesForward = new Set(sections.slice(0, MOST_OPEN - this.findings.length));
   }
 
-  get activity() {
-    return activityOf(this.system);
+  /** The weather of each hour ahead, which is the same for every system. */
+  get hours(): readonly HourAhead[] {
+    return this.systems[0]!.ahead;
   }
 
   /** The coldest hour of the next twelve, when heating is what lies ahead, or the hottest when cooling is. */
   get turningPoint(): HourAhead | undefined {
-    const direction = this.ahead.some(({ call }) => call === 'cool') ? -1 : 1;
-    return this.ahead.toSorted((a, b) => direction * (a.temperature - b.temperature))[0];
+    const direction = this.systems.some(({ ahead }) => ahead.some(({ call }) => call === 'cool')) ? -1 : 1;
+    return this.hours.toSorted((a, b) => direction * (a.temperature - b.temperature))[0];
   }
 
-  /** When the house should reach its target, from how fast it has moved since the run began. */
-  get reachesTarget(): { at: number; target: number } | undefined {
-    const zone = this.system.zones[0]!;
-    const [temperature, target] = [valueOf(zone.temperature), valueOf(zone.target)];
-    const run = this.runs.runs.at(-1);
-    if (temperature === undefined || !target || !run || run.to < this.now || run.call === 'fan') return undefined;
-    const gap = gapTo(target, temperature);
-    const start = zone.temperatures.at(run.from);
-    if (!gap || start === undefined || this.now - run.from < 20 * MINUTE) return undefined;
-    const perHour = ((temperature - start) * HOUR) / (this.now - run.from);
-    // Whole degrees are coarse: less than one of them says nothing about speed.
-    if (Math.abs(temperature - start) < 0.9 || Math.sign(perHour) === Math.sign(gap)) return undefined;
-    const at = this.now + (Math.abs(gap) / Math.abs(perHour)) * HOUR;
-    if (at > this.now + 12 * HOUR) return undefined;
-    const half = 30 * MINUTE;
-    return { at: Math.ceil(at / half) * half, target: gap < 0 ? target.low : target.high };
+  /** The first zone that is on its way to its target. */
+  get reachesTarget(): SystemStory['reachesTarget'] {
+    return this.systems.map(({ reachesTarget }) => reachesTarget).find((reached) => reached !== undefined);
   }
 
-  /** How long the system should run in the next 12 hours, and at what. Undefined without a week to go by. */
-  get expected(): { call: 'heat' | 'cool'; duration: number } | undefined {
+  /** What a zone's thermostat held over the last 12 hours and holds until its next change. */
+  heldBy(zone: ZoneReadings): Held[] {
     const { now } = this;
-    const total = { heat: 0, cool: 0 };
-    for (const { at, call, share } of this.ahead)
-      if (call) total[call] += share * Math.max(0, Math.min(now + SPAN, at + HOUR) - Math.max(now, at));
-    if (!this.ahead.some(({ call }) => call)) return undefined;
-    const call = total.heat >= total.cool ? 'heat' : 'cool';
-    return { call, duration: total[call] };
-  }
-
-  /** What the thermostat held over the last 12 hours and holds until its next change. */
-  get held(): Held[] {
-    const { now } = this;
-    const zone = this.system.zones[0]!;
     const held: Held[] = [];
     for (const { from, to, value } of zone.targets.stretches(now - SPAN, now)) {
       if (!value) continue;
@@ -137,37 +126,53 @@ export class Story {
     return held;
   }
 
-  /** House volumes of air through the filter in the last 24 hours. Needs a full day of airflow. */
+  /** The zone a window or door opens to: as the owner said, else that of a room it is named after. */
+  zoneOf({ zone, name }: Opening): ZoneReadings | undefined {
+    if (this.zones.length === 1) return this.zones[0];
+    const said = this.zones.find(({ id }) => id === zone);
+    if (said) return said;
+    const about = (words: string) => name.toLowerCase().includes(words.toLowerCase());
+    const room = this.house.rooms.find((one) => one.zone && about(one.name));
+    return room ? mainZoneOf(room, this.zones) : this.zones.find((one) => about(one.name));
+  }
+
+  /** House volumes of air through the filters in the last 24 hours. Needs a full day of airflow from each system that has one. */
   get filterPasses(): number | undefined {
-    const { volume } = this.house;
-    const flow = Series.average(this.system.airflows, this.now - 24 * HOUR, this.now);
-    if (!flow || flow.known < 0.9 || this.system.airflow.mark === 'unknown') return undefined;
-    const inADay = A_DAY_OF[this.system.airflow.unit ?? ''];
-    return inADay && (flow.value * inADay) / volume.value;
+    const filtering = this.systems.filter(({ system: { parts, airflows } }) => parts.has('filter') || airflows.points.length > 0);
+    const volumes = filtering.map(({ airInADay }) => airInADay);
+    if (!volumes.length || volumes.includes(undefined)) return undefined;
+    return volumes.reduce<number>((sum, volume) => sum + volume!, 0) / this.house.volume.value;
   }
 
-  /** The call whose fan is still running on. */
-  #justEnded(): 'heating' | 'cooling' | undefined {
-    const run = this.runs.runs.at(-1);
-    if (!run || run.to < this.now || run.steps.at(-1)?.kind !== 'run-on') return undefined;
-    return run.call === 'heat' ? 'heating' : 'cooling';
+  /** Life left of the filter that is nearest to its end. */
+  get filterLeft(): number | undefined {
+    const left = this.house.systems.flatMap(({ lives }) => valueOf(lives.get('filter') ?? { mark: 'unknown' }) ?? []);
+    return left.length ? Math.min(...left) : undefined;
   }
 
-  #aheadMatters(line: WeekLine | undefined): boolean {
-    const outside = valueOf(this.house.weather.temperature);
-    const hardest = this.ahead.toSorted((a, b) => b.share * (b.effort ?? 1) - a.share * (a.effort ?? 1))[0];
-    if (!line || outside === undefined || !hardest?.call) return false;
-    const work = hardest.share * (hardest.effort ?? 1);
-    return work >= NEAR_MAXIMUM || (work >= HARD_WORK && work >= TIMES_NOW * (line.expected(hardest.call, outside) ?? 0));
+  /** By order and not by effort, so that the picture does not change over whenever one works a little harder. */
+  #mostTelling(chosen: string | undefined): SystemStory {
+    const about = this.findings.find(({ kind }) => kind !== 'improvement')?.system;
+    const central = this.systems.filter(({ system: { inRoom } }) => !inRoom);
+    const among = central.length ? central : this.systems;
+    // One without parts has nothing to draw.
+    const drawn = among.filter(({ system: { parts } }) => parts.size > 0);
+    const called = (wanted: string | undefined) => among.find(({ system: { id } }) => id === wanted);
+    return called(chosen) ?? called(about) ?? drawn.find(({ working }) => working) ?? drawn[0] ?? among[0]!;
   }
 
-  #humidity(forecast: readonly ForecastHour[]): Story['humidity'] {
-    const rooms = this.house.rooms.flatMap(({ name, humidity }) => {
-      const value = valueOf(humidity);
-      return value === undefined ? [] : [{ value, room: name }];
-    });
-    const thermostat = valueOf(this.system.zones[0]!.humidity);
-    const reading = thermostat !== undefined ? { value: thermostat } : rooms.sort((a, b) => b.value - a.value)[0];
+  #humidity(forecast: readonly ForecastHour[]): HumidityReading | undefined {
+    const read = (places: readonly Pick<ZoneReadings, 'name' | 'humidity' | 'humidities'>[]) => places
+      .flatMap(({ name, humidity, humidities }) => {
+        const value = valueOf(humidity);
+        return value === undefined ? [] : [{ value, room: name, past: humidities }];
+      })
+      .sort((a, b) => b.value - a.value);
+    const thermostats = read(this.zones);
+    // Thermostats on one system often pass on the same sensor, which is then no one zone's.
+    const same = thermostats.every(({ value }) => value === thermostats[0]!.value);
+    const thermostat = thermostats[0] && { value: thermostats[0].value, past: thermostats[0].past, ...(!same && { room: thermostats[0].room }) };
+    const reading = thermostat ?? read(this.house.rooms)[0];
     if (!reading) return undefined;
     const outside = valueOf(this.house.weather.temperature);
     const temperatures = [
@@ -179,12 +184,3 @@ export class Story {
     return { ...reading, band, dampness: band.judge(reading.value), ...(coldest !== undefined && { coldest }) };
   }
 }
-
-/** What one unit of airflow moves in a day, in m³. */
-const A_DAY_OF: Record<string, number | undefined> = {
-  'ft³/min': 1440 * CUBIC_FOOT,
-  'm³/h': 24,
-  'm³/min': 1440,
-  'L/s': 86.4,
-  'L/min': 1.44,
-};

@@ -3,7 +3,7 @@ import { keyed } from 'lit/directives/keyed.js';
 import type { OutdoorAirConfig } from '../HvacCardConfig.ts';
 import { POLLUTANTS } from '../home-assistant/KnownEntities.ts';
 import type { Filter } from './Fields.ts';
-import { count, type Section, type Setup } from './Section.ts';
+import { count, zonesIn, type Section, type Setup } from './Section.ts';
 
 const OUTDOOR: Filter[] = [{ domain: 'sensor', device_class: ['aqi', 'pm25', ...POLLUTANTS] }];
 const OPENING: Filter[] = [{ domain: 'binary_sensor', device_class: ['window', 'door', 'opening', 'garage_door'] }, { domain: 'cover' }];
@@ -56,6 +56,7 @@ export class AirSection implements Section {
   render(): TemplateResult {
     const { draft, search, fields, change } = this.#setup;
     const { outdoors, openings, fans } = this.#all;
+    const zones = zonesIn(this.#setup);
     const add = (key: string, item: object) => change(draft.add(['house', key], item));
     const withScale = (entity: string): OutdoorAirConfig => {
       const scale = search.scaleOf(entity);
@@ -75,6 +76,12 @@ export class AirSection implements Section {
         items: openings, label: 'Windows and doors', add: 'Add a window or door', filter: OPENING,
         help: 'Only those that lead outdoors.',
         offers: this.#openingsFound.map(({ entity, name, detail }) => ({ name, detail, add: () => add('openings', { entity }) })),
+        ...(zones.length > 1 && {
+          more: (n: number) => fields.choice({
+            label: 'In whose rooms?', value: openings[n]!.zone, options: [['', 'Not said'], ...zones],
+            change: (next) => change(draft.set(['house', 'openings', n, 'zone'], next)),
+          }),
+        }),
         change: (items) => change(draft.set(['house', 'openings'], items)),
       })}
       ${fields.named({

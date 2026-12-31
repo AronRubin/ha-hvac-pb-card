@@ -16,14 +16,16 @@ export class Airflow {
   readonly share: number;
   readonly supply: string;
 
-  constructor({ moving, flow, mode, stage }: FlowFacts) {
-    this.share = moving ? (flow ?? 0.5) : 0;
-    this.supply = mode ? `var(--${mode}-${stage ?? 0})` : 'var(--return-air)';
+  constructor(facts: FlowFacts) {
+    this.share = facts.moving ? (facts.flow ?? 0.5) : 0;
+    this.supply = Airflow.supply(facts);
   }
 
+  /** What colours air that leaves the equipment in one way. */
+  static supply = ({ mode, stage }: Pick<FlowFacts, 'mode' | 'stage'>): string => (mode ? `var(--${mode}-${stage ?? 0})` : 'var(--return-air)');
+
   /** A sheet-metal duct with air filling it. */
-  duct(d: string, colour: string, width: number): Drawing {
-    const { share } = this;
+  duct(d: string, colour: string, width: number, share = this.share): Drawing {
     return svg`
       ${path(d, 'var(--duct-edge)', width + 3, { cut: true })}${path(d, 'var(--duct)', width, { cut: true })}
       ${share
@@ -34,11 +36,18 @@ export class Airflow {
   }
 
   /** Air falling from a vent and fading into the room. */
-  plume(x: number, y: number, height: number, spread = 20): Drawing {
-    if (!this.share) return nothing;
-    return svg`<path d="M${x - 8} ${y}H${x + 8}L${x + spread} ${y + height}H${x - spread}Z" fill="url(#plume)" opacity=${0.35 + this.share * 0.4} />
+  plume(x: number, y: number, height: number): Drawing {
+    return Airflow.falling({ x, y, height, spread: 20, fill: 'plume', colour: this.supply, share: this.share });
+  }
+
+  /** `fill` names a gradient that goes from the air's colour to nothing. */
+  static falling({ x, y, height, spread, fill, colour, share }: {
+    x: number; y: number; height: number; spread: number; fill: string; colour: string; share: number;
+  }): Drawing {
+    if (!share) return nothing;
+    return svg`<path d="M${x - 8} ${y}H${x + 8}L${x + spread} ${y + height}H${x - spread}Z" fill="url(#${fill})" opacity=${0.35 + share * 0.4} />
       ${[-5, 0, 5].map((o, n) => drift(`M${x + o} ${y + 2}Q${x + o * 1.4} ${y + height * 0.5} ${x + (o * spread) / 9} ${y + height}`,
-        this.supply, 1.7, [12, 24 + n * 6], 18 + this.share * 60, 0.75))}`;
+        colour, 1.7, [12, 24 + n * 6], 18 + share * 60, 0.75))}`;
   }
 }
 

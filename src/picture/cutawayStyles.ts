@@ -170,6 +170,94 @@ export const cutawayStyles = css`
     fill: #fffbe6;
   }
 
+  /* The rooms are as light at night as by day, so words in them are always dark. */
+  .zones p {
+    position: absolute;
+    margin: 0;
+    line-height: 1.12;
+    color: #33261b;
+    pointer-events: none;
+  }
+  .zones :is(b, span) {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .zones b {
+    font-size: 5.7cqw;
+    letter-spacing: -0.02em;
+  }
+  .zones .wide b {
+    font-size: 6.5cqw;
+  }
+  .zones i {
+    margin-inline-start: 0.7cqw;
+    font-size: max(12px, 3.2cqw);
+    font-style: normal;
+    letter-spacing: 0;
+    /* Air may fall right behind it. */
+    text-shadow: 0 0 3px #bcd9f2, 0 0 3px #bcd9f2, 0 0 5px #bcd9f2;
+  }
+  .zones .warm {
+    text-shadow: 0 0 3px #f7bd98, 0 0 3px #f7bd98, 0 0 5px #f7bd98;
+  }
+  .zones span {
+    font-size: max(12.5px, 2.9cqw);
+  }
+  .cold {
+    color: #0d4d8f;
+  }
+  .warm {
+    color: #923004;
+  }
+  .zone-list {
+    position: absolute;
+    left: 42%;
+    top: 48.4%;
+    width: 36%;
+    height: 36.2%;
+    display: grid;
+    align-content: center;
+    gap: 0.35cqw;
+    color: #33261b;
+    font-size: clamp(13px, 3.7cqw, 21px);
+    line-height: 1.3;
+    pointer-events: none;
+  }
+  .zone-list p {
+    display: flex;
+    align-items: center;
+    gap: 1.6cqw;
+    min-width: 0;
+  }
+  .zone-list span {
+    flex: 1;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .zone-list b {
+    white-space: nowrap;
+  }
+  .zone-list small {
+    margin-inline-end: 1.2cqw;
+    font-size: 0.82em;
+    font-weight: 400;
+    color: inherit;
+  }
+  .zone-list .lamp {
+    flex: none;
+    box-sizing: border-box;
+    width: 0.62em;
+    height: 0.62em;
+    border: 1.5px solid #33261b66;
+    border-radius: 50%;
+  }
+  .zone-list .more {
+    font-size: 0.86em;
+  }
+
   .look {
     position: absolute;
     left: 23.2%;
@@ -178,6 +266,13 @@ export const cutawayStyles = css`
     height: 40%;
     cursor: zoom-in;
     border-radius: 6px;
+  }
+  .tall .look {
+    top: 51.1%;
+    height: 36.8%;
+  }
+  .tall .on-sky {
+    margin-bottom: 53.4%;
   }
   .hint {
     position: absolute;
@@ -207,26 +302,65 @@ export const cutawayStyles = css`
   }
   .indoors,
   .still,
+  .zones,
+  .zone-list,
   .on-sky {
     transition: opacity 0.3s;
   }
-  .close :is(.indoors, .still, .on-sky) {
+  .close :is(.indoors, .still, .zones, .zone-list, .on-sky) {
     opacity: 0 !important;
   }
   .close .only-close {
     opacity: 1;
   }
-  .close .look {
+  /* Around the unit itself, and never smaller than a finger. */
+  .look.unit {
+    min-width: 40px;
+    min-height: 40px;
+    transform: translate(-50%, -50%);
+  }
+  .unit .hint {
+    width: 20px;
+    height: 20px;
+  }
+  .space_heater .hint {
+    left: calc(50% + 7px);
+    right: auto;
+    top: auto;
+    bottom: 1px;
+  }
+  .wall_unit .hint {
+    right: 3px;
+    top: calc(50% + 3px);
+  }
+  .zone-list button {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    margin-block: -4px;
+    border-radius: 50%;
+    pointer-events: auto;
+    cursor: zoom-in;
+    color: var(--ink);
+    background: var(--card);
+    box-shadow: 0 1px 3px #0006;
+  }
+  .close .zone-list button {
+    visibility: hidden;
+  }
+  .look.back {
     inset: 0;
     width: auto;
     height: auto;
     cursor: zoom-out;
   }
-  .close .look:focus-visible {
+  .look.back:focus-visible {
     outline-offset: -4px;
     box-shadow: none;
   }
-  .close .hint {
+  .back .hint {
     right: auto;
     left: 10px;
     top: 10px;

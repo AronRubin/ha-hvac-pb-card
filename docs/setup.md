@@ -2,7 +2,7 @@
 
 How an owner describes the house, and what is saved. The dialog is in `src/setup`, and looking through the home in `src/home-assistant/HomeSearch.ts`.
 
-It asks only for what the card already uses. Still to come with the parts of the card that need them: which rooms a zone serves and each room's main zone, the kind of room, zones as rooms or list, themes, system size, backup sources, outdoor units shared by several heads, burner air and venting, and where a hot water run ends.
+It asks only for what the card already uses. Still to come with the parts of the card that need them: themes, system size, backup sources, outdoor units shared by several heads, burner air and venting, and where a hot water run ends.
 
 ## Finding things
 
@@ -69,13 +69,35 @@ Everything the dialog saves goes through one method, so that the companion integ
 
 ## Rooms and sensors
 
-- Rooms are offered from Home Assistant's areas with the sensors assigned to them, then copied. The kind of room is guessed from its name and will pick the furniture.
+- Rooms are offered from Home Assistant's areas with the sensors assigned to them, then copied. The kind of room is guessed from its name and picks the furniture.
 - A reading can have several sensors and is always saved as a list. In one room, temperature and humidity are averaged; particles and CO₂ use the highest.
 - An **Extra** can be attached to a system, a room or the house. A system's show when the equipment is seen up close, the others in the details of the comfort row.
 - Only fans that blow air outdoors count as exhaust fans, and the dialog says so instead of asking for each.
 - The weather entity supplies the past, the forecast and the temperature that work is judged against. An outdoor sensor may show the temperature now. One on the equipment is only suggested, because it may sit in the sun.
 - An air index has its scale and direction saved per entity, because one integration can offer two that run in opposite directions. Without them the number is shown without a verdict.
 - The US index stands for the air outside in the sky, the closed row, the first read and the advice about windows, because it sums up all pollutants. Other outdoor sensors show when the air row is open: fine particles with a verdict, any other pollutant by name without one. Fine particles stand in for the index only while none reports.
+
+## Several thermostats
+
+These are asked only when there is more than one, because with one thermostat they change nothing:
+
+- **The main thermostat** of a room, which is the first in the room's `zones`. Others that serve the room stay listed after it. Until the owner says, it is the first thermostat with a target.
+- **What kind of room** it is, where the name doesn't say. It only picks the furniture.
+- **Where a zone is in the picture**, upstairs or downstairs, where the name doesn't say or says it wrong.
+- **In whose rooms a window or door is.** Without an answer the card looks for a room or zone that its name mentions. While one is open that can't be placed, the picture draws no windows and says so in words.
+- **An abbreviation**, up to four letters and numbers. The card suggests one from the name, unlike any other in the house: LR for the living room, B1 for bedroom 1. An owner's own is never changed, and the dialog says so when two are the same.
+- **The name of a system**, when there are several and it has more than one zone. Otherwise a system is called by its zones.
+- **A room for each zone, or a list.** More than four are always a list.
+
+## Equipment in a room
+
+Each system is asked what kind it is, because no thermostat says it:
+
+- **A furnace or air handler with ducts**, unless the owner says otherwise.
+- **A heater standing in a room.**
+- **A unit on a room's wall.** Several on one system, each with a thermostat, are in a room each.
+
+For the last two it matters **which room**. In a room that other equipment serves too, it is drawn there and the zone stays one room. Otherwise it has a room of its own. Only the parts such a unit can have are offered.
 
 ## When something isn't known
 
@@ -100,6 +122,7 @@ A draft. Names can still change until the first public release, and after that t
 ```yaml
 type: custom:hvac-card
 pattern_fill: true # left out when off
+zones_as: list # left out for rooms
 house:
   version: 1
   weather: weather.home
@@ -108,18 +131,24 @@ house:
   rooms:
     - name: Bedroom
       temperature: [sensor.bedroom_temperature]
+      zones: [climate.upstairs] # the first is its main zone
+      kind: bedroom # living, bedroom, study, kitchen or other; left out when the name says it
   outdoor_temperature: sensor.garden_temperature
   outdoor_air:
     - entity: sensor.outdoor_index
       scale: us_aqi
   openings:
     - entity: binary_sensor.bedroom_window
+      zone: climate.upstairs
   exhaust_fans:
     - entity: fan.bathroom
   systems:
-    - zones:
+    - name: Main furnace # left out for the names of its zones
+      zones:
         - entity: climate.downstairs
           name: Downstairs
+          floor: lower # or upper; left out when the name says it
+          abbreviation: DN # left out for the one the card makes up
       parts:
         - type: burner
           speeds: many # one, two or many
@@ -138,6 +167,10 @@ house:
         - entity: binary_sensor.furnace_lockout
       extras:
         - entity: sensor.furnace_line_voltage
+    - kind: space_heater # or wall_unit; left out for equipment with ducts
+      zone: climate.downstairs # whose room it stands in; left out for a room of its own
+      zones:
+        - entity: climate.study_heater
 ```
 
 The dialog keeps settings it doesn't recognise. An unknown kind of part never stops the card: it is named below the picture when the equipment is seen up close.

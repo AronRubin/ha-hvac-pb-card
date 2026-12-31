@@ -7,7 +7,7 @@ import { MINUTE, series } from './invented.ts';
 
 const runs = (activities: Series<Activity>, more: Partial<SystemReadings> = {}, to = 300) =>
   new Runs(
-    { zones: [{ activities }], airflows: new Series([]), efforts: { heat: new Series([]), cool: new Series([]) }, ...more } as unknown as SystemReadings,
+    { zones: [{ activities }], activities, airflows: new Series([]), efforts: { heat: new Series([]), cool: new Series([]) }, ...more } as unknown as SystemReadings,
     0,
     to * MINUTE,
   );

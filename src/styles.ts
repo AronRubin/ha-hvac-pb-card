@@ -185,6 +185,92 @@ export const styles = css`
     background: color-mix(in srgb, var(--ink) 4%, transparent);
   }
 
+  /* Two to a line; an odd one, and what is coming, takes a line of its own. */
+  .holds {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 10px 6px 2px;
+  }
+  .holds small {
+    grid-column: 1 / -1;
+    padding: 0 10px;
+    line-height: 1;
+  }
+  .holds button {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 10px;
+    border-radius: 10px;
+  }
+  /* A line of space between the two columns, so that a value is not read with the name after it. */
+  .holds button:nth-of-type(odd) {
+    margin-inline-end: 8px;
+  }
+  .holds button:hover {
+    background: color-mix(in srgb, var(--ink) 4%, transparent);
+  }
+  /* Tells which letters in the picture and the chart stand for this name. */
+  .holds .short {
+    flex: none;
+    min-width: 20px;
+    box-sizing: border-box;
+    padding: 1px 4px;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--ink) 9%, var(--card));
+    font-size: 12.5px;
+    font-style: normal;
+    font-weight: 600;
+    line-height: 1.3;
+    text-align: center;
+  }
+  .holds .name {
+    flex: 1;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .holds b {
+    white-space: nowrap;
+  }
+  .holds.tight button {
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 0 7px;
+    padding-block: 5px;
+    line-height: 1.3;
+  }
+  .holds.tight .name {
+    flex: 1 1 60%;
+  }
+  .holds.tight button > :last-child {
+    flex-basis: 100%;
+  }
+  .holds .soon {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: 2px 10px 6px;
+    white-space: normal;
+  }
+  .which {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 12px 16px 4px;
+  }
+  .which button {
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: 10px;
+    background: var(--soft);
+  }
+  .which [aria-pressed='true'] {
+    font-weight: 600;
+    background: color-mix(in srgb, var(--ink) 16%, var(--card));
+  }
+
   .finding {
     margin: 14px 16px 4px;
     padding: 12px;
@@ -283,6 +369,25 @@ export const styles = css`
   }
   .readout .pair {
     min-width: 0;
+  }
+  .readout.several {
+    height: auto;
+  }
+  .readout.several > :nth-child(2) {
+    grid-column: auto;
+  }
+  .readout.several .system {
+    grid-column: 1 / -1;
+  }
+  .readout.several .asked {
+    grid-column: 1 / -1;
+  }
+  .readout.shared .system {
+    grid-column: span 2;
+  }
+  .says {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .readout .pair b {
     overflow: hidden;

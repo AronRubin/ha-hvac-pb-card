@@ -130,8 +130,7 @@ function fit(blocks: Block[], call: 'heat' | 'cool', { zones }: SystemReadings):
   const meanTemperature = mean((b) => b.temperature);
   const meanWork = mean((b) => b.work);
   const spread = mean((b) => (b.temperature - meanTemperature) ** 2);
-  const target = zones[0]!.target;
-  const degree = target.mark !== 'unknown' && target.unit === '°C' ? 5 / 9 : 1;
+  const degree = zones.some(({ target }) => target.mark !== 'unknown' && target.unit === '°C') ? 5 / 9 : 1;
   // Without a few degrees of weather there is no line, only a cloud.
   if (Math.sqrt(spread) < 2 * degree) return undefined;
   const slope = mean((b) => (b.temperature - meanTemperature) * (b.work - meanWork)) / spread;

@@ -26,7 +26,7 @@ const NAME: Record<PartKind, string> = {
 
 /** Every part the system has. A part that says nothing is never called resting. */
 export function partsOf(system: SystemReadings, activity: Activity | undefined, findings: readonly Finding[], formats: Formats): PartStatus[] {
-  const faulty = findings.find(({ kind }) => kind === 'fault')?.about;
+  const faulty = findings.find(({ kind, system: about }) => kind === 'fault' && about === system.id)?.about;
   return [...system.parts].map((kind): PartStatus => {
     const about = { kind, name: NAME[kind] };
     if (kind === faulty) return { ...about, says: 'Fault', state: 'fault' };

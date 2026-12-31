@@ -1,5 +1,6 @@
 import type { SystemReadings } from '../model/House.ts';
 import { Series, type Stretch } from '../model/Series.ts';
+import type { ZoneReadings, Activity } from '../model/ZoneReadings.ts';
 
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
@@ -31,6 +32,11 @@ export interface Run {
   from: number;
   to: number;
   steps: Step[];
+}
+
+/** The zones that called for a kind of run at a moment, of those that share the equipment. */
+export function callersAt({ zones }: SystemReadings, call: Call, at: number): ZoneReadings[] {
+  return zones.filter(({ activities }) => callOf(activities.at(at)) === call);
 }
 
 /** A gap this short, with the same call on both sides, is lost data and not a pause. */
@@ -78,22 +84,16 @@ interface Joined extends Stretch<Doing> {
   workedUntil?: number;
 }
 
-function whatItDoes({ zones, airflows, maxAirflow }: SystemReadings): Series<Doing> {
-  return zones[0]!.activities.with(airflows, (activity, airflow): Doing | undefined => {
-    switch (activity) {
-      case undefined:
-        return undefined;
-      case 'heating':
-      case 'defrosting':
-        return 'heat';
-      case 'cooling':
-        return 'cool';
-      case 'fan':
-        return 'fan';
-      default:
-        // A thermostat may call itself idle while its fan is set to stay on. Airflow is measured, so it counts.
-        return maxAirflow && airflow !== undefined && airflow > maxAirflow * MOVING ? 'fan' : 'none';
-    }
+function callOf(activity: Activity | undefined): Call | undefined {
+  if (activity === 'heating' || activity === 'defrosting') return 'heat';
+  return activity === 'cooling' ? 'cool' : activity === 'fan' ? 'fan' : undefined;
+}
+
+function whatItDoes({ activities, airflows, maxAirflow }: SystemReadings): Series<Doing> {
+  return activities.with(airflows, (activity, airflow): Doing | undefined => {
+    if (activity === undefined) return undefined;
+    // A thermostat may call itself idle while its fan is set to stay on. Airflow is measured, so it counts.
+    return callOf(activity) ?? (maxAirflow && airflow !== undefined && airflow > maxAirflow * MOVING ? 'fan' : 'none');
   });
 }
 
