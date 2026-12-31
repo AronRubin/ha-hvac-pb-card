@@ -116,6 +116,18 @@ _Avoid_: AQI (that is the outdoor index only)
 One house volume of air having gone through the filter. It counts recirculated air, not fresh air from outside.
 _Avoid_: Air exchange, air change, turnover
 
+**Life left**:
+How much of a **Part** that wears out is still to be used, as a share. The part is due when little is left.
+_Avoid_: Health, condition
+
+**UV lamp**:
+A **Part** that shines ultraviolet light on the passing air or on the coil. It weakens while it still glows.
+_Avoid_: UV light, purifier, air cleaner
+
+**Electrostatic cell**:
+A **Part** that charges particles and catches them on metal plates. It is washed, not replaced.
+_Avoid_: Electronic air cleaner, filter, ionizer
+
 **Improvement**:
 Something the owner could change, detected from the system's own data, such as a burner set too high or a window likely open.
 _Avoid_: Alert, tip, recommendation

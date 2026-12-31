@@ -1,65 +1,80 @@
-import { html, svg, type TemplateResult } from 'lit';
-import type { Story } from '../analysis/Story.ts';
+import { html, nothing, type SVGTemplateResult, type TemplateResult } from 'lit';
 import type { RoomComfort } from '../analysis/Comfort.ts';
+import type { Story } from '../analysis/Story.ts';
 import type { Row } from './Row.ts';
+import { renderScale } from './Scale.ts';
+import { renderTrend } from './Trend.ts';
 
 /** Each room as a dot against the band being held. Only the room that stands out is named. */
 export class ComfortRow implements Row {
   readonly icon = 'thermometer';
   readonly name = 'Comfort';
+  readonly tint = 'comfort';
+  readonly warning = false;
   readonly #story: Story;
+  /** One °F in the house's own unit. */
+  readonly #degree: number;
 
   constructor(story: Story) {
     this.#story = story;
+    this.#degree = story.house.temperatureUnit === '°C' ? 5 / 9 : 1;
   }
 
-  get emphasis() {
-    return this.#story.comfort.comesForward ? ('strong' as const) : undefined;
-  }
-
-  get words(): string {
+  get title(): string {
     const { comfort, formats } = this.#story;
-    const { furthest, rooms, silent } = comfort;
+    const { furthest, rooms, target } = comfort;
     if (!furthest) return 'Not reporting';
-    if (silent.length) return `${rooms.length} of ${rooms.length + silent.length} rooms`;
-    if (Math.abs(furthest.gap) < 0.5) return 'On target';
-    return rooms.length > 1 && comfort.comesForward ? `${furthest.name} ${formats.gap(furthest.gap)}` : formats.gap(furthest.gap);
+    if (!target) return formats.degrees(furthest.temperature);
+    const by = Math.abs(Math.round(furthest.gap));
+    if (by < 1) return 'Comfortable';
+    const cold = furthest.gap < 0;
+    const words = `${by}° ${comfort.comesForward ? (cold ? 'too cold' : 'too warm') : cold ? 'below' : 'above'}`;
+    return rooms.length > 1 ? `${furthest.name} ${words}` : words;
   }
 
-  get strip(): TemplateResult {
-    return html`<svg viewBox="0 0 150 24" width="150" height="24" aria-hidden="true">${this.#track(150, this.#story.comfort.rooms)}</svg>`;
+  get note(): string {
+    const { formats, comfort } = this.#story;
+    const { rooms, silent } = comfort;
+    if (!rooms.length) return 'Comfort';
+    if (silent.length) return `${silent.length} of ${rooms.length + silent.length} not reporting`;
+    const temperatures = rooms.map(({ temperature }) => temperature);
+    return rooms.length > 1 ? `Rooms ${formats.range(Math.min(...temperatures), Math.max(...temperatures))}` : `${formats.degrees(temperatures[0]!)} inside`;
   }
 
-  detail = (): TemplateResult => {
-    const { comfort, formats } = this.#story;
-    const { target, silent } = comfort;
+  scale = (width: number) => this.#scale(this.#story.comfort.rooms, width, true);
+
+  detail = (width: number): TemplateResult => {
+    const { comfort, formats, system, held, now } = this.#story;
+    const { rooms, silent } = comfort;
     return html`
-      ${target ? html`<p class="quiet">Holding ${formats.range(target.low, target.high)}</p>` : ''}
-      <div class="rooms">
-        ${comfort.rooms.map(
-          (room) => html`<span>${room.name}</span>
-            <svg viewBox="0 0 150 20" height="20" aria-hidden="true">${this.#track(150, [room], 20)}</svg>
-            <b>${formats.degrees(room.temperature)}</b>`,
-        )}
-        ${silent.map((name) => html`<span>${name}</span><span class="quiet">not reporting</span><b>?</b>`)}
-      </div>`;
+      ${system.zones[0]!.temperatures.points.length
+        ? html`<small>At the thermostat, last 12 hours</small>
+          ${renderTrend({
+            now, formats, series: system.zones[0]!.temperatures, least: 8 * this.#degree, name: (value) => formats.degrees(value),
+            band: held, description: 'Temperature at the thermostat over the last 12 hours',
+          }, width)}`
+        : nothing}
+      ${rooms.length + silent.length > 1
+        ? html`<div class="rooms">
+          ${rooms.map((room) => html`<span>${room.name}</span>${this.#scale([room], Math.round(width * 0.42), false)}<b>${formats.degrees(room.temperature)}</b>`)}
+          ${silent.map((name) => html`<span>${name}</span><span class="quiet">not reporting</span><b>?</b>`)}
+        </div>`
+        : nothing}`;
   };
 
-  #track(width: number, rooms: RoomComfort[], height = 24) {
-    const { comfort, house } = this.#story;
-    const degree = house.temperatureUnit === '°C' ? 5 / 9 : 1;
-    const target = comfort.target ?? { low: rooms[0]?.temperature ?? 0, high: rooms[0]?.temperature ?? 0 };
+  #scale(rooms: RoomComfort[], width: number, named: boolean): SVGTemplateResult | typeof nothing {
+    const { target } = this.#story.comfort;
+    if (!target || !rooms.length) return nothing;
+    const degree = this.#degree;
     // Half a degree or so either way is the same comfort, so a single target still gets a band.
-    const [low, high] = [Math.min(target.low, (target.low + target.high) / 2 - 1.5 * degree), Math.max(target.high, (target.low + target.high) / 2 + 1.5 * degree)];
-    const [from, to] = [low - 4.5 * degree, high + 4.5 * degree];
-    const x = (t: number) => 8 + ((Math.max(from, Math.min(to, t)) - from) / (to - from)) * (width - 16);
-    const middle = height / 2;
-    return svg`
-      ${comfort.target ? svg`<rect x=${x(low)} y=${middle - 7} width=${x(high) - x(low)} height="14" rx="3" fill="var(--line)" />` : ''}
-      <line x1="4" x2=${width - 4} y1=${middle} y2=${middle} stroke="var(--quiet)" />
-      ${rooms.map(({ temperature, gap }) => {
-        const colour = Math.abs(gap) < 1.5 * degree ? 'var(--ink-2)' : gap > 0 ? 'var(--heat)' : 'var(--cool)';
-        return svg`<circle cx=${x(temperature)} cy=${middle} r="5" fill=${colour} stroke="var(--card)" stroke-width="1.5" />`;
-      })}`;
+    const [low, high] = target.high - target.low < degree ? [target.low - degree, target.high + degree] : [target.low, target.high];
+    return renderScale({
+      low, high, from: low - 6 * degree, to: high + 6 * degree,
+      dots: rooms.map(({ temperature, gap }) => ({
+        value: temperature,
+        colour: Math.abs(gap) < 1.5 * degree ? 'var(--ink)' : gap > 0 ? 'var(--heat)' : 'var(--cool)',
+      })),
+      ...(named && { names: (target.high - target.low < degree ? [target.low] : [low, high]).map((value) => ({ value, text: this.#story.formats.degrees(value) })) }),
+    }, width);
   }
 }

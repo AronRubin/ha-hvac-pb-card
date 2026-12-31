@@ -12,6 +12,7 @@ import type { ForecastHour } from './model/House.ts';
 import { valueOf } from './model/Reading.ts';
 import { OnPurpose } from './OnPurpose.ts';
 import { CutawayPicture } from './picture/CutawayPicture.ts';
+import { cutawayStyles } from './picture/cutawayStyles.ts';
 import { FlowFacts } from './picture/FlowFacts.ts';
 import { styles } from './styles.ts';
 import { AirRow } from './view/AirRow.ts';
@@ -32,7 +33,7 @@ const TONE_ICON: Record<Tone, IconName | undefined> = {
 };
 
 export class HvacCard extends LitElement {
-  static override styles = styles;
+  static override styles = [styles, cutawayStyles];
   static override properties = {
     hass: { attribute: false },
     now: { attribute: false },
@@ -41,6 +42,7 @@ export class HvacCard extends LitElement {
     _forecast: { state: true },
     _past: { state: true },
     _toggled: { state: true },
+    _closeUp: { state: true },
     _reading: { state: true },
     _tick: { state: true },
   };
@@ -54,6 +56,7 @@ export class HvacCard extends LitElement {
   declare _forecast: ForecastHour[];
   declare _past: 'waiting' | 'ready' | 'failed';
   declare _toggled: ReadonlyMap<Section, boolean>;
+  declare _closeUp: boolean;
   declare _reading: number | undefined;
   declare _tick: number;
 
@@ -76,6 +79,7 @@ export class HvacCard extends LitElement {
     this._forecast = [];
     this._past = 'waiting';
     this._toggled = new Map();
+    this._closeUp = false;
     this._tick = 0;
   }
 
@@ -150,20 +154,21 @@ export class HvacCard extends LitElement {
     const { firstRead, findings, humidity } = story;
     const toneIcon = TONE_ICON[firstRead.tone];
     const rows: [Section, Row][] = [['comfort', new ComfortRow(story)]];
-    if (humidity) rows.push(['humidity', new HumidityRow(story, Math.max(260, this._width - 34))]);
+    if (humidity) rows.push(['humidity', new HumidityRow(story)]);
     if (AirRow.hasSomething(story)) rows[story.air.urgent ? 'unshift' : 'push'](['air', new AirRow(story)]);
+    const header = html`<header>
+      <h2>${firstRead.headline}</h2>
+      ${firstRead.verdict ? html`<span class="verdict ${firstRead.tone}">${toneIcon ? icon(toneIcon, 18) : nothing}${firstRead.verdict}</span>` : nothing}
+    </header>`;
     return html`
       <ha-card>
-        <header>
-          <h2>${firstRead.headline}</h2>
-          <span class="verdict ${firstRead.tone}">${toneIcon ? icon(toneIcon, 18) : nothing}${firstRead.verdict}</span>
-        </header>
-        ${new CutawayPicture(new FlowFacts(story)).render()}
-        ${this.#schedule(story)}
+        ${new CutawayPicture(new FlowFacts(story)).render({ header, closeUp: this._closeUp, onCloseUp: () => (this._closeUp = !this._closeUp) })}
         ${findings.map((finding) => renderFinding(finding, this.#markOnPurpose))}
-        ${this._width ? this.#chart(story) : nothing}
-        ${rows.map(([section, row]) => renderRow(row, this.#isOpen(story, section), () => this.#toggle(story, section)))}
-        <footer><button class="action" @click=${this.#openThermostat}>${icon('dial', 20)} Thermostat</button></footer>
+        ${this.#hold(story)}
+        ${this._width
+          ? html`${this.#chart(story)}
+            <div class="rows">${rows.map(([section, row]) => renderRow(row, this._width - 2, this.#isOpen(story, section), () => this.#toggle(story, section)))}</div>`
+          : nothing}
       </ha-card>`;
   }
 
@@ -182,23 +187,21 @@ export class HvacCard extends LitElement {
     return new Story(house, this._forecast, this.#line?.value, now, formats);
   }
 
-  /** What is being held and until when, and the one time ahead worth knowing. */
-  #schedule({ system, formats, reachesTarget, aheadMatters, turningPoint }: Story) {
+  /** What is being held and until when, and the one time ahead worth knowing. It opens the thermostat. */
+  #hold({ system, formats, reachesTarget, aheadMatters, turningPoint }: Story) {
     const { target: held, preset, nextChange } = system.zones[0]!;
     const target = valueOf(held);
-    const words = [
-      preset ? preset[0]!.toUpperCase() + preset.slice(1).replaceAll('_', ' ') : target && 'Holding',
-      target && formats.range(target.low, target.high),
-      target && nextChange !== undefined && `until ${formats.clock(nextChange)}`,
-    ].filter(Boolean);
+    const what = preset ? preset[0]!.toUpperCase() + preset.slice(1).replaceAll('_', ' ') : target ? 'Holding' : 'Thermostat';
     const soon = reachesTarget
       ? `About ${formats.degrees(reachesTarget.target)} by ${formats.time(reachesTarget.at)}`
-      : aheadMatters && turningPoint && `${formats.degrees(turningPoint.temperature)} by ${formats.time(turningPoint.at)}`;
-    if (!words.length && !soon) return nothing;
-    return html`<div class="schedule">
-      <span class="pair quiet">${words.length ? html`${icon('clock', 17)}${words.join(' ')}` : nothing}</span>
-      ${soon ? html`<b>${soon}</b>` : nothing}
-    </div>`;
+      : aheadMatters && turningPoint && `${formats.degrees(turningPoint.temperature)} outside by ${formats.time(turningPoint.at)}`;
+    return html`<button class="hold" @click=${this.#openThermostat}>
+      ${icon('dial', 21)}
+      <span class="unseen">Open the thermostat. </span>
+      <span>${what}${target ? html` <b>${formats.range(target.low, target.high)}</b>` : nothing}
+        ${target && nextChange !== undefined ? html`<span class="quiet">until ${formats.clock(nextChange)}</span>` : nothing}</span>
+      ${soon ? html`<b class="soon">${soon}</b>` : nothing}
+    </button>`;
   }
 
   #chart(story: Story) {

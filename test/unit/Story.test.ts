@@ -57,7 +57,7 @@ describe('Story', () => {
 
   it('does not call a thermostat silent when it only leaves out what it is doing', async () => {
     const { said, findings } = await read('only-a-thermostat', withPast('climate.hallway', [[20, 'heat', { current_temperature: 19.6 }]]));
-    expect(said).toEqual(['Activity not reported', '5° outside', 'plain']);
+    expect(said).toEqual(['Activity not reported', '', 'plain']);
     expect(findings).toEqual([]);
   });
 
@@ -85,7 +85,7 @@ describe('Story', () => {
 
   it('claims nothing about usual without a week to learn from', async () => {
     const { story, said } = await read('only-a-thermostat');
-    expect(said).toEqual(['Heating', '5° outside', 'plain']);
+    expect(said).toEqual(['Heating', '', 'plain']);
     expect(story.ahead.every(({ call }) => call === undefined)).toBe(true);
   });
 
@@ -132,5 +132,29 @@ describe('WeekLine', () => {
     expect(busy.line.verdict('heat')).toBe('more');
     expect(story.firstRead.tone).toBe('ok');
     expect(busy.story.firstRead).toMatchObject({ tone: 'warning', verdict: expect.stringMatching(/^Harder than usual/) });
+  });
+});
+
+describe('Story.held', () => {
+  it('runs from the start of the chart to the next change, without gaps or repeats', async () => {
+    const { story, now } = await tell('heating-evening');
+    const { held } = story;
+    expect(held.at(-1)!.to).toBeGreaterThan(now);
+    held.slice(1).forEach(({ from, low, high }, n) => {
+      expect(from).toBe(held[n]!.to);
+      expect([low, high]).not.toEqual([held[n]!.low, held[n]!.high]);
+    });
+  });
+});
+
+describe('Story.expected', () => {
+  it('names the call and how long it should take', async () => {
+    const { story } = await tell('cold-night');
+    expect(story.expected).toMatchObject({ call: 'heat' });
+    expect(story.expected!.duration).toBeGreaterThan(0);
+  });
+
+  it('expects nothing without a week to go by', async () => {
+    expect((await tell('only-a-thermostat')).story.expected).toBeUndefined();
   });
 });

@@ -1,41 +1,29 @@
-import { html, nothing, svg, type TemplateResult } from 'lit';
-import { HOUR } from '../analysis/Runs.ts';
+import { html, type TemplateResult } from 'lit';
+import { SPAN } from '../analysis/Runs.ts';
 import type { Story } from '../analysis/Story.ts';
 import type { Switchable } from '../model/House.ts';
-import { Series } from '../model/Series.ts';
-import { icon, type IconName } from './icons.ts';
+import type { Series } from '../model/Series.ts';
+import type { IconName } from './icons.ts';
 import type { Row } from './Row.ts';
+import { renderScale } from './Scale.ts';
+import { renderTrend, type TrendLane } from './Trend.ts';
 
-interface Lane {
-  name: string;
-  icon: IconName;
-  colour: string;
-  runs: { from: number; to: number }[];
-}
-
-const SPAN = 12 * HOUR;
-const LEFT = 34;
-const TOP = 12;
-const CURVE = 70;
+const percent = (value: number): string => `${Math.round(value)}%`;
 
 /** How damp the air is, and what has been changing it: humidifier, exhaust fans and cooling. */
 export class HumidityRow implements Row {
   readonly icon = 'drop';
   readonly name = 'Humidity';
+  readonly tint = 'water';
   readonly #story: Story;
   readonly #reading: NonNullable<Story['humidity']>;
-  readonly #width: number;
-  readonly #lanes: Lane[];
+  readonly #lanes: TrendLane[];
 
-  constructor(story: Story, width: number) {
+  constructor(story: Story) {
     this.#story = story;
     this.#reading = story.humidity!;
-    this.#width = width;
-    const lane = (iconName: IconName, colour: string) => ({ name, past }: Switchable): Lane => ({
-      name,
-      icon: iconName,
-      colour,
-      runs: past.stretches(story.now - SPAN, story.now).filter(({ value }) => value),
+    const lane = (icon: IconName, colour: string) => ({ name, past }: Switchable): TrendLane => ({
+      name, icon, colour, runs: past.stretches(story.now - SPAN, story.now).filter(({ value }) => value),
     });
     const cooling = story.runs.of('cool');
     this.#lanes = [
@@ -45,67 +33,47 @@ export class HumidityRow implements Row {
     ];
   }
 
-  get emphasis() {
+  get warning(): boolean {
     const { value, band, dampness } = this.#reading;
-    return dampness === 'damp' || (dampness === 'high for the cold' && value >= band.high + 15) ? ('warning' as const) : undefined;
+    return dampness === 'damp' || (dampness === 'high for the cold' && value >= band.high + 15);
   }
 
-  get words(): string {
-    const { value, dampness } = this.#reading;
-    const level = `${Math.round(value)}%`;
-    return dampness === 'good' ? level : `${level}, ${dampness}`;
+  get title(): string {
+    return `${percent(this.#reading.value)} humidity`;
   }
 
-  get strip(): TemplateResult {
-    const lanes = this.#lanes.slice(0, 3);
-    const x = (at: number) => 6 + ((at - this.#story.now + SPAN) / SPAN) * 137;
-    return html`<svg viewBox="0 0 150 24" width="150" height="24" aria-hidden="true">
-      ${lanes.map(({ runs, colour }, n) => svg`<g>${laneOf(runs, colour, x, (24 * (n + 0.5)) / lanes.length, 6)}</g>`)}
-      ${lanes.length ? svg`<line x1="143" x2="143" y1="1" y2="23" stroke="var(--ink)" stroke-width="1.5" />` : nothing}
-    </svg>`;
+  get note(): string {
+    const { dampness } = this.#reading;
+    if (dampness !== 'good') return dampness[0]!.toUpperCase() + dampness.slice(1);
+    const times = this.#story.system.humidifiers.length ? this.#lanes[0]!.runs.length : 0;
+    return times ? `Good, humidified ${times > 2 ? `${times}×` : times > 1 ? 'twice' : 'once'}` : 'Good';
   }
 
-  detail = (): TemplateResult => {
-    const { now, formats } = this.#story;
+  scale = (width: number) => {
     const { band, value } = this.#reading;
-    const points = this.#past().stretches(now - SPAN, now).filter((s): s is typeof s & { value: number } => s.value !== undefined);
-    const all = [value, band.low, band.high, ...points.map((p) => p.value)];
-    const [least, most] = [Math.max(0, Math.min(...all) - 6), Math.min(100, Math.max(...all) + 6)];
-    const right = this.#width - 40;
-    const x = (at: number) => LEFT + ((at - now + SPAN) / SPAN) * (right - LEFT);
-    const y = (humidity: number) => TOP + (1 - (humidity - least) / (most - least)) * CURVE;
-    const lanesTop = TOP + CURVE + 22;
-    const height = lanesTop + this.#lanes.length * 32 + 14;
-    const line = points.map(({ from, to, value: v }) => `${x(from)},${y(v)} ${x(to)},${y(v)}`).join(' ');
-    return html`
-      <svg width=${this.#width} height=${height} viewBox="0 0 ${this.#width} ${height}" role="img" aria-label=${this.#description()}>
-        <rect x=${LEFT} y=${y(band.high)} width=${right - LEFT} height=${y(band.low) - y(band.high)} fill="var(--soft)" />
-        ${[band.high, band.low].map((edge) => svg`<text class="quiet" x="0" y=${y(edge) + 4} font-size="12">${Math.round(edge)}%</text>`)}
-        <polyline points=${line} fill="none" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" />
-        <circle cx=${right} cy=${y(value)} r="4" fill="var(--ink)" />
-        <text x=${right + 8} y=${y(value) + 4} font-size="13" font-weight="600">${Math.round(value)}%</text>
-        ${this.#lanes.map(({ name, icon: symbol, colour, runs }, n) => {
-          const top = lanesTop + n * 32;
-          return svg`<g color=${colour} transform="translate(6 ${top - 13})">${icon(symbol, 16)}</g>
-            <text class="quiet" x=${LEFT} y=${top} font-size="12">${name}</text>${laneOf(runs, colour, x, top + 11, 8, LEFT, right)}`;
-        })}
-        ${[12, 6, 0].map(
-          (hours) => svg`<text class="quiet" x=${x(now - hours * HOUR)} y=${height - 2} font-size="12"
-            text-anchor=${hours === 12 ? 'start' : 'middle'}>${hours ? formats.time(now - hours * HOUR) : 'now'}</text>`,
-        )}
-      </svg>
+    return renderScale({ from: 10, to: 75, low: band.low, high: band.high, dots: [{ value, colour: 'var(--ink)' }], names: [band.low, band.high].map((edge) => ({ value: edge, text: percent(edge) })) }, width);
+  };
+
+  detail = (width: number): TemplateResult => {
+    const { now, formats } = this.#story;
+    const { low, high } = this.#reading.band;
+    return html`<small>${this.#reading.room ?? 'At the thermostat'}, last 12 hours</small>
+      ${renderTrend({
+        now, formats, series: this.#past(), least: 24, name: percent, lanes: this.#lanes,
+        band: [{ from: now - SPAN, to: now, low, high }], description: this.#description(),
+      }, width)}
       <p class="note">${this.#advice()}</p>`;
   };
 
   #past(): Series<number> {
-    const zone = this.#story.system.zones[0]!;
-    if (this.#reading.room === undefined) return zone.humidities;
-    return this.#story.house.rooms.find(({ name }) => name === this.#reading.room)!.humidities;
+    const { room } = this.#reading;
+    if (room === undefined) return this.#story.system.zones[0]!.humidities;
+    return this.#story.house.rooms.find(({ name }) => name === room)!.humidities;
   }
 
   #description(): string {
     const ran = this.#lanes.map(({ name, runs }) => `${name} ran ${runs.length} times`).join(', ');
-    return `Humidity over the last 12 hours, now ${Math.round(this.#reading.value)}%.${ran ? ` ${ran}.` : ''}`;
+    return `Humidity over the last 12 hours, now ${percent(this.#reading.value)}.${ran ? ` ${ran}.` : ''}`;
   }
 
   #advice(): string {
@@ -114,7 +82,7 @@ export class HumidityRow implements Row {
     const high = Math.round(band.high);
     switch (dampness) {
       case 'high for the cold': {
-        const adding = this.#lanes.some(({ icon: symbol, runs }) => symbol === 'drop' && runs.length);
+        const adding = system.humidifiers.length > 0 && this.#lanes[0]!.runs.length > 0;
         const what = adding ? `Turning the humidifier down to ${high}% helps` : 'Airing briefly or running an exhaust fan helps';
         return `With ${formats.degrees(coldest!)} coming, water can collect on ordinary windows above about ${high}%. ${what}.`;
       }
@@ -128,11 +96,4 @@ export class HumidityRow implements Row {
         return `${Math.round(band.low)} to ${high}% suits this weather.`;
     }
   }
-}
-
-function laneOf(
-  runs: Lane['runs'], colour: string, x: (at: number) => number, middle: number, height: number, from = 6, to = 143,
-) {
-  return svg`<line x1=${from} x2=${to} y1=${middle} y2=${middle} stroke="var(--line)" stroke-width="2" />
-    ${runs.map((run) => svg`<rect x=${x(run.from)} y=${middle - height / 2} width=${Math.max(3, x(run.to) - x(run.from))} height=${height} rx="1.5" fill=${colour} />`)}`;
 }

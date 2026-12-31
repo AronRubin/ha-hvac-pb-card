@@ -1,5 +1,5 @@
-import type { HvacCardConfig, PartConfig, RoomConfig, SourceConfig, SystemConfig } from '../HvacCardConfig.ts';
-import type { ForecastHour, House, Room, Switchable, SystemReadings } from '../model/House.ts';
+import type { HvacCardConfig, PartConfig, RoomConfig, SourceConfig, SystemConfig, WearingPartConfig } from '../HvacCardConfig.ts';
+import type { ForecastHour, House, Room, Switchable, SystemReadings, WearingPart, WeatherReadings } from '../model/House.ts';
 import { UNKNOWN, type Reading } from '../model/Reading.ts';
 import { Series } from '../model/Series.ts';
 import type { Activity, Target, ZoneReadings } from '../model/ZoneReadings.ts';
@@ -55,7 +55,7 @@ export class HomeReader {
         }),
       ),
       airOnly: present([
-        ...parts.flatMap((part) => (part.type === 'humidifier' ? [part.entity] : part.type === 'filter' ? [part.remaining] : [])),
+        ...parts.filter(wearsOut).flatMap(({ entity, remaining }) => [entity, remaining]),
         ...config.systems.flatMap((system) => (system.faults ?? []).map(({ entity }) => entity)),
         ...(config.rooms ?? []).flatMap(({ temperature, humidity, particles, co2 }) => [temperature, humidity, particles, co2]),
         ...[...(config.outdoor_air ?? []), ...(config.openings ?? []), ...(config.exhaust_fans ?? [])].map(({ entity }) => entity),
@@ -65,6 +65,7 @@ export class HomeReader {
 
   house(config: HvacCardConfig, onPurpose: (entityId: string, since: string) => boolean = () => false): House {
     const { weather } = config;
+    const sun = this.#sun();
     return {
       temperatureUnit: this.#unit,
       ...(config.volume !== undefined && { volume: config.volume }),
@@ -72,6 +73,7 @@ export class HomeReader {
         temperature: weather ? this.outdoorTemperature(weather) : UNKNOWN,
         ...(weather && this.#reporting(weather) && { condition: this.#reporting(weather)!.state }),
         temperatures: weather ? this.#series(weather, (m) => this.#temperatureIn(m, 'temperature')) : new Series([]),
+        ...(sun && { sun }),
       },
       outdoorAir: (config.outdoor_air ?? []).map(({ entity, scale }) => ({
         scale: scale ?? 'unknown',
@@ -119,6 +121,12 @@ export class HomeReader {
     return this.#read(entityId, (moment) => this.#temperatureIn(moment, 'temperature'), this.#unit);
   }
 
+  /** Home Assistant works out where the sun stands from the home's position. */
+  #sun(): WeatherReadings['sun'] {
+    const { elevation, rising } = this.#hass.states['sun.sun']?.attributes ?? {};
+    return typeof elevation === 'number' ? { elevation, rising: rising === true } : undefined;
+  }
+
   /** Follows the hourly forecast. Returns a function that stops. */
   followForecast(entityId: string, tell: (hours: ForecastHour[]) => void): Promise<() => Promise<void>> {
     type Reply = { forecast: { datetime: string; temperature?: number | null; condition?: string | null }[] | null };
@@ -144,7 +152,6 @@ export class HomeReader {
     const airflows = fan?.airflow ? this.#series(fan.airflow, numberIn) : new Series<number>([]);
     const highest = Math.max(0, ...airflows.points.map(({ value }) => value ?? 0));
     const maxAirflow = fan?.max_airflow ?? (highest || undefined);
-    const filter = parts.find((part) => part.type === 'filter');
     const effort = (kind: SourceConfig['type'], activity: Activity) =>
       this.#effort(parts.filter(isSource).find(({ type }) => type === kind), zones[0]!, activity);
     const heat = effort('burner', 'heating');
@@ -157,9 +164,13 @@ export class HomeReader {
       ...(maxAirflow !== undefined && { maxAirflow }),
       effort: { heat: heat.now, cool: cool.now },
       efforts: { heat: heat.past, cool: cool.past },
-      filterLeft: filter?.remaining
-        ? this.#read(filter.remaining, (m) => share(numberIn(m)))
-        : UNKNOWN,
+      effortsEstimated: { heat: heat.estimated, cool: cool.estimated },
+      lives: new Map(
+        parts.filter(wearsOut).map(({ type, remaining }): [WearingPart, Reading<number>] => [
+          type,
+          remaining ? this.#read(remaining, (m) => share(numberIn(m))) : UNKNOWN,
+        ]),
+      ),
       humidifiers: parts.flatMap((p) => (p.type === 'humidifier' && p.entity ? [this.#switchable(p.entity, 'Humidifier')] : [])),
       faults: (config.faults ?? []).map(({ entity, name }) => ({
         name: name ?? this.#name(entity),
@@ -173,15 +184,16 @@ export class HomeReader {
    * setting; the owner can say what that means, and the reading is then marked estimated.
    */
   #effort(source: SourceConfig | undefined, zone: ZoneReadings, when: Activity) {
-    const nothing = { now: UNKNOWN as Reading<number>, past: new Series<number>([]) };
+    const nothing = { now: UNKNOWN as Reading<number>, past: new Series<number>([]), estimated: new Series<boolean>([]) };
     if (!source) return nothing;
     const assumed = share(source.effort_when_unreported);
     const reported = source.effort ? this.#series(source.effort, numberIn) : new Series<number>([]);
     const past = zone.activities.with(reported, (activity, percent) =>
       activity !== when ? undefined : percent ? Math.min(1, percent / 100) : assumed,
     );
+    const estimated = zone.activities.with(reported, (activity, percent) => activity === when && !percent && assumed !== undefined);
     const { activity } = zone;
-    if (activity.mark === 'unknown' || activity.value !== when) return { now: UNKNOWN as Reading<number>, past };
+    if (activity.mark === 'unknown' || activity.value !== when) return { ...nothing, past, estimated };
     const live: Reading<number> = source.effort ? this.#read(source.effort, numberIn) : UNKNOWN;
     const now: Reading<number> =
       live.mark !== 'unknown' && live.value > 0
@@ -189,7 +201,7 @@ export class HomeReader {
         : assumed !== undefined
           ? { mark: 'estimated', value: assumed, updatedAt: activity.updatedAt }
           : UNKNOWN;
-    return { now, past };
+    return { now, past, estimated };
   }
 
   #room({ name, temperature, humidity, particles, co2 }: RoomConfig): Room {
@@ -265,6 +277,9 @@ export class HomeReader {
 }
 
 const isSource = (part: PartConfig): part is SourceConfig => part.type === 'burner' || part.type === 'air_conditioner';
+
+const WEARING: ReadonlySet<string> = new Set<WearingPart>(['filter', 'humidifier', 'uv_lamp', 'electrostatic_cell']);
+const wearsOut = (part: PartConfig): part is WearingPartConfig => WEARING.has(part.type);
 
 /** "22:00" as minutes after midnight. */
 const minutesOfDay = (clock: unknown): number | undefined => {

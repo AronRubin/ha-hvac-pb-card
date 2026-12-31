@@ -83,11 +83,11 @@ function verdictOf(
     return air.openings.onPurpose
       ? ['ok', 'Windows open on purpose']
       : [findings.some(({ about }) => about === 'opening') ? 'warning' : 'plain', 'Windows open'];
-  if (outside === undefined) return ['plain', ''];
+  const activity = valueOf(zone.activity);
+  // The picture already says how warm it is outside.
+  if (outside === undefined || activity === 'off' || activity === undefined) return ['plain', ''];
 
   const at = formats.degrees(outside);
-  const activity = valueOf(zone.activity);
-  if (activity === 'off' || activity === undefined) return ['plain', `${at} outside`];
   const target = valueOf(zone.target);
   const temperature = valueOf(zone.temperature);
   const middle = target && (target.low + target.high) / 2;
@@ -107,6 +107,6 @@ function verdictOf(
         ? ['expected', `Catching up to ${formats.degrees(temperature < target.low ? target.low : target.high)}`]
         : ['warning', `Harder than usual for ${at}`];
     default:
-      return ['plain', `${at} outside`];
+      return ['plain', ''];
   }
 }

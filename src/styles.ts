@@ -1,9 +1,10 @@
 import { css } from 'lit';
 
 /**
- * Text, lines and surfaces follow the Home Assistant theme. The shades for heating and cooling are the card's
- * own, because no theme has three of each: every one keeps 3:1 or better with a white or near-black card, and
- * harder work is darker on light cards and brighter on dark ones.
+ * Text, lines and surfaces follow the Home Assistant theme. The colours for heating, cooling and the two temperature
+ * lines are the card's own, because no theme has them; each keeps 3:1 or better with a white or near-black card, and
+ * the pairs that share a drawing stay apart for colour-blind readers. In the chart hue only tells the kinds of call
+ * apart; the numbered shades are for the flow picture, where harder work is stronger.
  */
 export const styles = css`
   :host {
@@ -26,20 +27,12 @@ export const styles = css`
     --warning-soft: #fff3d6;
     --fault: #b3261e;
     --fault-soft: #fdeaea;
-    --wall: #4b5157;
-    --soil: #dcd7cf;
-    --faint: #c3c8cd;
-    --metal: #e9ecee;
-    --return-air: #a9b0b7;
-    --glow: #f08a3c;
-    --glass: #bfe0f5;
-    --furniture: #e3e6e9;
-    --copper: #b87333;
-    --flame-core: #ffc23d;
-    --cold-coil: color-mix(in srgb, var(--cool) 45%, var(--card));
-    --level-0: var(--line);
-    --level-1: color-mix(in srgb, var(--ink-2) 35%, var(--card));
-    --level-2: color-mix(in srgb, var(--ink-2) 65%, var(--card));
+    --indoors: #b8551a;
+    --outdoors: #3f86bf;
+    --tint-comfort: #b8551a;
+    --tint-water: #1f78c4;
+    --tint-air: #2c8268;
+    --track: color-mix(in srgb, var(--ink) 13%, var(--card));
   }
   :host([dark]) {
     --quiet: #7d8287;
@@ -55,14 +48,11 @@ export const styles = css`
     --warning-soft: #3a2e10;
     --fault: #ff8f88;
     --fault-soft: #3f1c1b;
-    --wall: #9aa1a8;
-    --soil: #2f2b26;
-    --faint: #4d5359;
-    --metal: #2b2f33;
-    --return-air: #70777e;
-    --glow: #e0702a;
-    --glass: #345469;
-    --furniture: #2a2d30;
+    --indoors: #cf7b3c;
+    --outdoors: #4d93cc;
+    --tint-comfort: #f4a066;
+    --tint-water: #71b8f5;
+    --tint-air: #6fcbab;
   }
   ha-card {
     overflow: hidden;
@@ -138,52 +128,65 @@ export const styles = css`
     background: color-mix(in srgb, var(--ink) 9%, var(--card));
   }
 
+  small {
+    font-size: 13px;
+    color: var(--ink-2);
+  }
+
   header {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
-    align-items: baseline;
+    align-items: center;
     gap: 2px 12px;
-    padding: 13px 16px 7px;
+    padding: 13px 16px 0;
   }
   h2 {
-    font-size: 20px;
-    font-weight: 500;
+    font-size: 22px;
+    font-weight: 600;
     line-height: 1.2;
+    letter-spacing: -0.01em;
   }
   .verdict {
     display: inline-flex;
-    align-items: baseline;
+    align-items: center;
     gap: 5px;
   }
-  .verdict .icon {
-    align-self: center;
+  /* What needs attention keeps its own colour, on a surface where that colour can be read. */
+  .verdict:is(.fault, .warning, .unknown) {
+    padding: 2px 10px 2px 7px;
+    border-radius: 99px;
+    color: var(--ink);
+    background: var(--card);
   }
-  .verdict.plain {
-    color: var(--ink-2);
+  .verdict.warning {
+    color: var(--warning);
   }
   .verdict.fault {
     color: var(--fault);
   }
-  .picture {
-    width: 100%;
-    max-width: 620px;
-    height: auto;
-    margin-inline: auto;
-  }
-  .schedule {
+
+  .hold {
     display: flex;
     flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 2px 12px;
-    padding: 10px 16px;
+    align-items: center;
+    gap: 2px 9px;
+    width: 100%;
+    min-height: 48px;
+    padding: 6px 16px;
   }
-  .schedule b {
+  b {
     font-weight: 600;
+  }
+  .soon {
+    margin-inline-start: auto;
+  }
+  :is(.hold, button.chart, .chart-head):hover {
+    background: color-mix(in srgb, var(--ink) 4%, transparent);
   }
 
   .finding {
-    margin: 2px 16px 12px;
+    margin: 14px 16px 4px;
     padding: 12px;
     border-radius: 12px;
     background: var(--warning-soft);
@@ -229,96 +232,143 @@ export const styles = css`
   }
 
   .chart {
-    position: relative;
     display: block;
     width: 100%;
+    padding: 4px 0 10px;
+  }
+  button.chart {
     cursor: zoom-in;
   }
-  div.chart {
-    cursor: auto;
-  }
-  .corner {
-    position: absolute;
-    inset-inline-end: 4px;
-    top: 0;
-    z-index: 1;
+  .chart-head {
     display: grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    color: var(--ink-2);
+    position: relative;
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+    gap: 0 12px;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 2px 16px 0;
   }
-  button.corner {
-    width: 44px;
-    height: 36px;
+  .chart-head > span:not(.unseen) {
+    display: grid;
+    line-height: 1.35;
+    white-space: nowrap;
+  }
+  /* In the corner, beside the short line of the two, so that it takes no width from the long one. */
+  .chart-head > :last-child {
+    position: absolute;
+    top: 3px;
+    right: 14px;
   }
   .scrub {
     cursor: crosshair;
     touch-action: pan-y;
   }
   .readout {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 2px 14px;
-    min-height: 32px;
-    padding: 2px 52px 4px 14px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-content: center;
+    gap: 4px 10px;
+    height: 62px;
+    box-sizing: border-box;
+    margin: 8px 12px 2px;
+    padding: 7px 12px;
+    border-radius: 10px;
+    background: var(--soft);
     font-size: 14px;
+    white-space: nowrap;
   }
-  .readout > :first-child {
-    min-width: 62px;
+  .readout > :nth-child(2) {
+    grid-column: span 2;
   }
-  .readout b {
-    font-weight: 600;
+  .readout .pair {
+    min-width: 0;
+  }
+  .readout .pair b {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .legend {
     display: flex;
     flex-wrap: wrap;
     gap: 2px 16px;
-    padding: 4px 16px 12px;
+    padding: 6px 16px 8px;
     font-size: 13px;
   }
   .legend i {
+    flex: none;
     width: 14px;
     height: 12px;
     border-radius: 2px;
   }
 
+  .rows {
+    container-type: inline-size;
+    padding-bottom: 8px;
+  }
   .row {
-    border-top: 1px solid var(--line);
+    --tint: var(--tint-comfort);
+  }
+  .row.water {
+    --tint: var(--tint-water);
+  }
+  .row.air {
+    --tint: var(--tint-air);
+  }
+  .row.warn {
+    --tint: var(--warning);
   }
   .row > button {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     width: 100%;
-    min-height: 46px;
-    padding: 7px 14px 7px 16px;
+    min-height: 60px;
+    padding: 6px 16px;
   }
   .row > button:hover {
-    background: var(--soft);
+    background: color-mix(in srgb, var(--tint) 9%, transparent);
   }
-  .strip {
-    flex: 0 1 150px;
-    min-width: 90px;
-  }
-  .strip svg {
-    max-width: 100%;
+  .disc {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    color: var(--tint);
+    background: color-mix(in srgb, var(--tint) 16%, var(--card));
   }
   .words {
     flex: 1;
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 0 10px;
-    text-align: end;
+    min-width: 0;
+    display: grid;
+    line-height: 1.25;
   }
-  .words:is(.strong, .warning),
-  .words .warning {
-    font-weight: 600;
+  .words b {
+    font-size: 15.5px;
+  }
+  .scale {
+    flex: none;
+  }
+  .level {
+    fill: #3fa36b;
+    opacity: 0.28;
+  }
+  .level.fair {
+    fill: #e0a526;
+  }
+  .level.poor {
+    fill: #e0562c;
+  }
+  .level.here {
+    opacity: 1;
   }
   .detail {
-    padding: 2px 16px 14px;
+    padding: 4px 16px 14px;
+  }
+  .detail > small {
+    display: block;
   }
   .fact {
     display: flex;
@@ -345,21 +395,22 @@ export const styles = css`
   }
   .rooms {
     display: grid;
-    grid-template-columns: auto 1fr auto;
+    grid-template-columns: 1fr auto auto;
     align-items: center;
     gap: 6px 14px;
-    margin-top: 6px;
-  }
-  .rooms svg {
-    width: 100%;
+    margin-top: 10px;
   }
   .rooms b {
-    font-weight: 600;
     text-align: end;
   }
-  footer {
-    border-top: 1px solid var(--line);
-    padding: 10px 16px;
+  @container (max-width: 389px) {
+    .row > button {
+      gap: 10px;
+    }
+    .disc {
+      width: 34px;
+      height: 34px;
+    }
   }
 
   /* Motion shows what runs, and how fast. Nothing moves for decoration. */

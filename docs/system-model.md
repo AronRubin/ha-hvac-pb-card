@@ -12,7 +12,7 @@ House
   Meters         gas, electricity (never divided between parts)
   Systems
     Zones        target, call, the rooms they serve
-    Parts        burner, coil, fan, filter, tank ...
+    Parts        burner, coil, fan, filter, UV lamp, tank ...
     Circuits     closed or open, the parts they pass through
     Heat flows   from, to, size
     Runs         kind of call, steps
@@ -46,6 +46,13 @@ A **Circuit** carries something. A **Heat flow** is heat crossing from one place
 
 **Fuel** is something a part uses, with an amount when known. Fuel becoming heat is a heat flow. A house meter may be compared with the sum of its parts, never split between them.
 
+## Parts that wear out
+
+A filter, a humidifier pad, a **UV lamp** and an **Electrostatic cell** each have a **Life left**, as a share. It is a reading like any other: without one the part says it has no reading, never that it is fine.
+
+- A part is **due** at 10% or less. Most makers only count days, so a due part is never called dirty or broken.
+- A humidifier has two separate facts: whether it is running, and how much of its pad is left.
+
 ## Rooms, zones, openings
 
 - A **Room** has readings. A **Zone** has the target and the call, and serves one or more rooms. A room may be served by several zones.
@@ -70,7 +77,9 @@ A **Circuit** carries something. A **Heat flow** is heat crossing from one place
 | Kind of call | hue | taken from the reported action |
 | Effort | the main machine's share of its own maximum | one speed: full. Two or many speeds: the typical lowest setting, marked estimated ([setup](setup.md#when-something-isnt-known)). Otherwise unknown, drawn plain |
 | Backup heat | a separate mark | not drawn |
-| Flow | what the delivering circuit moves, as a share of its own maximum | a real amount, then a speed or percentage, then moving or still, then unknown. The last two give every block the same height |
+| Flow | what the delivering circuit moves, as a share of its own maximum | a real amount, then a speed or percentage, then moving or still, then unknown |
+
+**A block's height is work:** effort for heating and cooling, and flow for a call for fan alone, where the fan is the main machine. Airflow has its own small lane in the enlarged chart. A block whose work is unknown gets one fixed height, paler and outlined, so that it can't be taken for a measured one. An estimated height is drawn like a measured one, and the readout says "about".
 
 - "Backup" is a role a heat source has in its system. If it carries the call alone, effort is its own, still marked as backup.
 - The 24 h chart shows heating, cooling and fan runs. Humidity and fresh-air runs show in their own rows, hot water in its row.
@@ -99,6 +108,7 @@ At most two things are open at once. In order: a fault, a thermostat that has go
 | Comfort | a room 3 °F or more from the target | `Comfort.ts` |
 | Hours ahead | expected work of 85% of the maximum, or 50% when that is 1.5 times what is expected now | `Story.ts` |
 | Air | particles 9 and 35 µg/m³, CO₂ 1,000 and 2,000 ppm, US index 50 and 100 | `AirLevels.ts` |
+| Part due | 10% of its life left. Marked on the part; it opens nothing | `PartStatus.ts` |
 | Humidity | 30 to 50%, less when severe cold is coming | `HumidityBand.ts` |
 
 ## Checked against the eight cases

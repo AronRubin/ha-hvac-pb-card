@@ -52,7 +52,7 @@ function silence({ zones }: SystemReadings, now: number, formats: Formats): Find
       kind: 'silence',
       icon: 'thermometer',
       title: `Thermostat silent for ${formats.duration(now - since)}`,
-      advice: 'The heating or cooling is probably still working. Check the thermostat’s screen and its Wi-Fi.',
+      advice: 'The heating or cooling is probably still working. Check the thermostat’s screen and Wi-Fi, then its integration in Home Assistant.',
       evidence: `Nothing has arrived since ${formats.time(since)}, so the card can’t tell what is running.`,
     },
   ];

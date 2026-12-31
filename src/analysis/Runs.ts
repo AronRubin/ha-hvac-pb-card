@@ -4,6 +4,9 @@ import { Series, type Stretch } from '../model/Series.ts';
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
 
+/** How far back and ahead the chart and the trends look. */
+export const SPAN = 12 * HOUR;
+
 /** The kinds of call the 24 h chart shows. */
 export type Call = 'heat' | 'cool' | 'fan';
 

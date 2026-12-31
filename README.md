@@ -62,6 +62,11 @@ systems:
         remaining: sensor.filter_remaining # percent
       - type: humidifier
         entity: binary_sensor.humidifier
+        remaining: sensor.humidifier_pad_remaining # percent
+      - type: uv_lamp
+        remaining: sensor.uv_lamp_remaining # percent
+      - type: electrostatic_cell
+        remaining: sensor.electrostatic_cell_remaining # percent
     faults:
       - entity: binary_sensor.furnace_lockout
         name: Furnace lockout

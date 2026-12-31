@@ -34,19 +34,22 @@ test('the card follows a dark theme', async ({ page }) => {
 test('the chart grows on touch and reads out a moment by mouse and by keyboard', async ({ page }) => {
   const { card } = await open(page, 'scenario=heating-evening');
   await card.getByRole('button', { name: /^Enlarge the chart/ }).click();
+  const chartBox = () => card.locator('.chart').boundingBox();
+  const before = await chartBox();
   const readout = card.locator('.readout');
   await expect(readout).toContainText('Now');
   const chart = card.getByRole('group', { name: /arrow keys/ });
   await chart.hover({ position: { x: 40, y: 60 } });
   await expect(readout).not.toContainText('Now');
+  expect(await chartBox()).toEqual(before);
   await page.mouse.move(0, 0);
   await expect(readout).toContainText('Now');
   await chart.focus();
   await page.keyboard.press('ArrowRight');
-  await expect(readout).toContainText('min of the hour');
+  await expect(readout).toContainText('min an hour');
   await page.keyboard.press('Escape');
   await expect(readout).toContainText('Now');
-  await card.getByRole('button', { name: 'Shrink the chart' }).click();
+  await card.getByRole('button', { name: /^Shrink the chart/ }).click();
   await expect(readout).toHaveCount(0);
 });
 
@@ -71,12 +74,31 @@ test('a window can be marked as open on purpose, and stays marked', async ({ pag
   await expect(again.card.getByText('Windows open on purpose')).toBeVisible();
 });
 
-test('the thermostat button asks Home Assistant for its own dialog', async ({ page }) => {
+test('touching the furnace names each part with what it does or has left, and touching again goes back', async ({ page }) => {
+  const { card } = await open(page, 'scenario=warming-up');
+  const parts = card.getByRole('listitem');
+  await expect(parts).toHaveCount(0);
+  await card.getByRole('button', { name: 'Look at the equipment up close' }).click();
+  await expect(parts).toHaveText([/Humidifier pad\s*72% left/, /Cooling coil\s*Resting/, /Burner\s*\d+%/, /Blower\s*[\d,]+ cfm/, /Filter\s*8% left, due/, /UV lamp\s*5% left, due/, /Electrostatic cell\s*No reading/]);
+  await card.getByRole('button', { name: 'Back to the whole house' }).click();
+  await expect(parts).toHaveCount(0);
+});
+
+test('the words on the sky never lie over the house, however long they are', async ({ page }) => {
+  for (const width of [300, 344, 430]) {
+    const { card } = await open(page, `scenario=silent&width=${width}`);
+    const [words, house] = [(await card.locator('.outside').boundingBox())!, (await card.locator('.picture').boundingBox())!];
+    // The roof's lower corner stands 46% of the picture's height below its top.
+    expect(words.y + words.height).toBeLessThan(house.y + house.height * 0.4);
+  }
+});
+
+test('the line that says what is held asks Home Assistant for its own dialog', async ({ page }) => {
   const { card } = await open(page, 'scenario=heating-evening');
   const asked = page.evaluate(
     () => new Promise((resolve) => addEventListener('hass-more-info', (event) => resolve((event as CustomEvent).detail), { once: true })),
   );
-  await card.getByRole('button', { name: 'Thermostat' }).click();
+  await card.getByRole('button', { name: /^Open the thermostat/ }).click();
   expect(await asked).toEqual({ entityId: 'climate.downstairs' });
 });
 
@@ -92,9 +114,24 @@ test('nothing moves for someone who asked for less motion', async ({ page }) => 
 test('nothing moves while the system rests, except heat crossing the walls', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await open(page, 'scenario=resting');
-  const names = () =>
-    page.evaluate(() => [
-      ...new Set(document.querySelector('hvac-card')!.shadowRoot!.getAnimations().map((a) => (a as CSSAnimation).animationName)),
-    ]);
-  await expect.poll(names).toEqual(['away']);
+  const moving = (inWalls: boolean) =>
+    page.evaluate((walls) => document.querySelector('hvac-card')!.shadowRoot!.getAnimations()
+      .filter((a) => !!((a.effect as KeyframeEffect).target as Element).closest('.through-walls') === walls).length, inWalls);
+  await expect.poll(() => moving(true)).toBeGreaterThan(0);
+  expect(await moving(false)).toBe(0);
+});
+
+test('no star shines through the house', async ({ page }) => {
+  const { card } = await open(page, 'scenario=resting&width=430');
+  await card.evaluate((element) => {
+    const at = element as unknown as { hass: { states: Record<string, object> } };
+    const states = { ...at.hass.states, 'weather.home': { ...at.hass.states['weather.home'], state: 'clear-night' }, 'sun.sun': { ...at.hass.states['sun.sun'], attributes: { elevation: -30, rising: false } } };
+    at.hass = Object.create(at.hass, { states: { value: states } }) as typeof at.hass;
+  });
+  const stars = card.locator('.picture g[fill="#fff"] > circle');
+  await expect(stars.first()).toBeAttached();
+  const spots = await stars.evaluateAll((all) => all.map((star) => [Number(star.getAttribute('cx')), Number(star.getAttribute('cy'))] as const));
+  expect(spots.length).toBeGreaterThan(25);
+  // The roof runs from its ridge at 236, 60 down to the eaves at 58 and 414, 151.
+  expect(spots.filter(([x, y]) => x > 58 && x < 414 && y > 60 + Math.abs(x - 236) * 0.51)).toEqual([]);
 });

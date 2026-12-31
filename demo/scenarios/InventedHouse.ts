@@ -1,4 +1,4 @@
-import type { HvacCardConfig } from '../../src/HvacCardConfig.ts';
+import type { HvacCardConfig, PartConfig } from '../../src/HvacCardConfig.ts';
 import type { Scenario, ScenarioEntity } from './Scenario.ts';
 
 type Past = ScenarioEntity['past'];
@@ -28,6 +28,8 @@ export interface HouseOptions {
   faultSince?: number;
   /** Hours ago that the thermostat went silent. */
   silentSince?: number;
+  /** Hours ago that the maker's online service went down, and everything the equipment reports with it. */
+  offlineSince?: number;
   /** Hours ago that the fan was set to stay on. */
   fanSince?: number;
   /** Everything else in the home, by entity id, and where the card is told to find it. */
@@ -35,6 +37,10 @@ export interface HouseOptions {
   config?: Partial<Omit<HvacCardConfig, 'type' | 'systems'>>;
   humidifier?: [from: number, to: number][];
   filterLeft?: number;
+  /** Percent of its life each other part has left. A part given without one says nothing about itself. */
+  wear?: { humidifier?: number; uv_lamp?: number | 'silent'; electrostatic_cell?: number | 'silent' };
+  /** When the sun rises and sets, on the scenario's clock. */
+  sun?: [rises: string, sets: string];
 }
 
 const STEP = 1 / 60;
@@ -53,6 +59,14 @@ const FAN_AIRFLOW = 500;
 const hoursOf = (clock: string): number => {
   const [hours = 0, minutes = 0] = clock.split(':').map(Number);
   return hours + minutes / 60;
+};
+
+/** The sun's height in an invented place, close enough to tell night, twilight and day apart. */
+const elevationAt = (hour: number, [rises, sets]: [string, string]): number => {
+  const [up, down] = [hoursOf(rises), hoursOf(sets)];
+  return hour >= up && hour <= down
+    ? 40 * Math.sin((Math.PI * (hour - up)) / (down - up))
+    : -50 * Math.sin((Math.PI * ((hour - down + 24) % 24)) / (24 - down + up));
 };
 
 const clockOf = (hours: number): string => {
@@ -153,6 +167,16 @@ export function inventHouse(options: HouseOptions): Scenario {
   };
 
   const humidity = options.humidity ?? [[0, 38]];
+  const hourNow = (clock + shift + 24) % 24;
+  const wear = Object.entries(options.wear ?? {}).map(([type, left]) => ({ type, left, id: `sensor.${type}_life` }));
+  const remainingOf = (kind: string) => wear.filter(({ type, left }) => type === kind && left !== 'silent').map(({ id }) => ({ remaining: id }))[0];
+  const treatment = wear.filter(({ type }) => type !== 'humidifier').map(({ type }) => ({ type, ...remainingOf(type) }) as PartConfig);
+  /** What the equipment reports, up to the moment its online service went down. */
+  const equipment = (entities: Record<string, ScenarioEntity>): Record<string, ScenarioEntity> => {
+    const { offlineSince: since } = options;
+    if (since === undefined) return entities;
+    return Object.fromEntries(Object.entries(entities).map(([id, entity]) => [id, { ...entity, past: [...entity.past.filter(([ago]) => ago > since), [since, 'unavailable']] }]));
+  };
   const hourly = Array.from({ length: DAYS * 24 }, (_, n) => DAYS * 24 - n - 0.5);
   return {
     id: options.id,
@@ -171,43 +195,51 @@ export function inventHouse(options: HouseOptions): Scenario {
             { type: 'air_conditioner' },
             { type: 'fan', airflow: 'sensor.furnace_airflow' },
             { type: 'filter', remaining: 'sensor.furnace_filter' },
-            ...(options.humidifier ? [{ type: 'humidifier' as const, entity: 'binary_sensor.humidifier' }] : []),
+            ...(options.humidifier ? [{ type: 'humidifier' as const, entity: 'binary_sensor.humidifier', ...remainingOf('humidifier') }] : []),
+            ...treatment,
           ],
           faults: [{ entity: 'binary_sensor.furnace_lockout', name: 'Furnace locked out' }],
         },
       ],
     },
     entities: {
-      'climate.downstairs': {
-        attributes: { friendly_name: 'Downstairs', hvac_modes: ['off', 'heat', 'cool', 'heat_cool'], temperature_unit: '°F', supported_features: 387 },
-        past: changes(({ at, ago, action: doing, temperature: t }) => {
-          const { low, high, preset } = heldAt(at);
-          return [
-            'heat_cool',
-            {
-              hvac_action: doing,
-              current_temperature: Math.round(t),
-              current_humidity: Math.round(along(humidity, -ago)),
-              temperature: null,
-              target_temp_low: low,
-              target_temp_high: high,
-              preset_mode: preset,
-              ...(options.schedule.length > 1 && { next_activity_time: changeAfter(at) }),
-            },
-          ];
-        }),
+      ...equipment({
+        'climate.downstairs': {
+          attributes: { friendly_name: 'Downstairs', hvac_modes: ['off', 'heat', 'cool', 'heat_cool'], temperature_unit: '°F', supported_features: 387 },
+          past: changes(({ at, ago, action: doing, temperature: t }) => {
+            const { low, high, preset } = heldAt(at);
+            return [
+              'heat_cool',
+              {
+                hvac_action: doing,
+                current_temperature: Math.round(t),
+                current_humidity: Math.round(along(humidity, -ago)),
+                temperature: null,
+                target_temp_low: low,
+                target_temp_high: high,
+                preset_mode: preset,
+                ...(options.schedule.length > 1 && { next_activity_time: changeAfter(at) }),
+              },
+            ];
+          }),
+        },
+        'sensor.furnace_airflow': {
+          attributes: { friendly_name: 'Furnace airflow', unit_of_measurement: 'ft³/min', state_class: 'measurement' },
+          past: changes(({ airflow }) => [String(airflow)]),
+        },
+        'sensor.furnace_output': {
+          attributes: { friendly_name: 'Furnace output', unit_of_measurement: '%', state_class: 'measurement' },
+          past: changes(({ effort: e }) => [String(Math.round(e * 100))]),
+        },
+        'sensor.furnace_filter': sensor('Furnace filter left', '%', [[24, options.filterLeft ?? 70]]),
+        'binary_sensor.furnace_lockout': switched('Furnace lockout', options.faultSince ? [[options.faultSince, 0]] : [], { device_class: 'problem' }),
+        ...(options.humidifier && { 'binary_sensor.humidifier': switched('Humidifier', options.humidifier, { device_class: 'running' }) }),
+        ...Object.fromEntries(wear.filter(({ left }) => left !== 'silent').map(({ id, left }) => [id, sensor('Life left', '%', [[24, left as number]])])),
+      }),
+      'sun.sun': {
+        attributes: { friendly_name: 'Sun' },
+        past: [[0, 'above_horizon', { elevation: Math.round(elevationAt(hourNow, options.sun ?? ['06:00', '20:00'])), rising: hourNow < 12.5 }]],
       },
-      'sensor.furnace_airflow': {
-        attributes: { friendly_name: 'Furnace airflow', unit_of_measurement: 'ft³/min', state_class: 'measurement' },
-        past: changes(({ airflow }) => [String(airflow)]),
-      },
-      'sensor.furnace_output': {
-        attributes: { friendly_name: 'Furnace output', unit_of_measurement: '%', state_class: 'measurement' },
-        past: changes(({ effort: e }) => [String(Math.round(e * 100))]),
-      },
-      'sensor.furnace_filter': sensor('Furnace filter left', '%', [[24, options.filterLeft ?? 70]]),
-      'binary_sensor.furnace_lockout': switched('Furnace lockout', options.faultSince ? [[options.faultSince, 0]] : [], { device_class: 'problem' }),
-      ...(options.humidifier && { 'binary_sensor.humidifier': switched('Humidifier', options.humidifier, { device_class: 'running' }) }),
       'weather.home': {
         attributes: { friendly_name: 'Home', temperature_unit: '°F', supported_features: 2 },
         past: [...hourly, 0].map((ago) => [ago, options.condition, { temperature: Math.round(outsideAt(shift - ago)) }]),

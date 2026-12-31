@@ -1,3 +1,5 @@
+import type { WearingPart } from './model/House.ts';
+
 /**
  * What the user's dashboard stores. PROVISIONAL until setup is designed: only the use of lists is settled,
  * so that a second system, zone or sensor never needs a new shape.
@@ -36,8 +38,15 @@ export interface SystemConfig {
 export type PartConfig =
   | SourceConfig
   | { type: 'fan'; airflow?: string; max_airflow?: number }
-  | { type: 'filter'; remaining?: string }
-  | { type: 'humidifier'; entity?: string };
+  | WearingPartConfig;
+
+/** Something that wears out. `remaining` is the percent of its life that is left, for a humidifier that of its pad. */
+export interface WearingPartConfig {
+  type: WearingPart;
+  remaining?: string;
+  /** What says whether a humidifier runs. */
+  entity?: string;
+}
 
 /** Something that makes or moves heat. */
 export interface SourceConfig {
@@ -47,7 +56,7 @@ export interface SourceConfig {
   effort_when_unreported?: number;
 }
 
-const PART_TYPES = ['burner', 'air_conditioner', 'fan', 'filter', 'humidifier'];
+const PART_TYPES = ['burner', 'air_conditioner', 'fan', 'filter', 'humidifier', 'uv_lamp', 'electrostatic_cell'];
 const AIR_SCALES = ['us_aqi', 'pm25'];
 
 const isObject = (value: unknown): value is Record<string, unknown> =>

@@ -19,6 +19,8 @@ export interface WeatherReadings {
   temperature: Reading<number>;
   condition?: string;
   temperatures: Series<number>;
+  /** Where the sun stands, if Home Assistant follows it: degrees above the horizon, and whether it is still climbing. */
+  sun?: { elevation: number; rising: boolean };
 }
 
 /** Outdoor air is only judged on a scale that is known, because some indexes run backwards. */
@@ -56,7 +58,10 @@ export interface Fault {
   present: Reading<boolean>;
 }
 
-export type PartKind = 'burner' | 'air_conditioner' | 'fan' | 'filter' | 'humidifier';
+/** Parts that wear out and are replaced. A humidifier's is its pad. */
+export type WearingPart = 'filter' | 'humidifier' | 'uv_lamp' | 'electrostatic_cell';
+
+export type PartKind = 'burner' | 'air_conditioner' | 'fan' | WearingPart;
 
 export interface SystemReadings {
   zones: ZoneReadings[];
@@ -68,8 +73,10 @@ export interface SystemReadings {
   /** Each source's own effort, as a share of its maximum. */
   effort: { heat: Reading<number>; cool: Reading<number> };
   efforts: { heat: Series<number>; cool: Series<number> };
-  /** Share of the filter's life that is left. */
-  filterLeft: Reading<number>;
+  /** Whether an effort was assumed because the source ran without giving a number. */
+  effortsEstimated: { heat: Series<boolean>; cool: Series<boolean> };
+  /** Share of its life that each part that wears out has left. A part without a reading is in here as unknown. */
+  lives: ReadonlyMap<WearingPart, Reading<number>>;
   humidifiers: Switchable[];
   faults: Fault[];
 }

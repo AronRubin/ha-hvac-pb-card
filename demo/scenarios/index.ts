@@ -25,7 +25,7 @@ const summerWeek = (now: number): HouseOptions['outside'] => [[-180, 74], [-140,
 const humidifier: [number, number][] = [[10.6, 9.9], [7.1, 6.5], [3.3, 2.8]];
 const dryDay: [number, number][] = [[-12, 35], [-10, 38], [-7, 35], [-6.4, 37], [-3.2, 35], [-2.7, 38], [0, 36]];
 
-const winter = { condition: 'cloudy', swing: 6, schedule: day, humidifier, humidity: dryDay };
+const winter = { sun: ['07:20', '16:50'] as [string, string], condition: 'cloudy', swing: 6, schedule: day, humidifier, humidity: dryDay };
 const evenRooms = { living: 69, bedroom: 68, study: 70 };
 
 /** The home a new user has: one thermostat and nothing else, in degrees Celsius. */
@@ -56,9 +56,9 @@ const bare: Scenario = {
 };
 
 export const scenarios: ListedScenario[] = [
-  invented({ ...winter, id: 'heating-evening', title: 'Heating on a cold evening', clock: '19:30', outside: winterWeek(33), doing: 'heating', ...around(evenRooms) }),
-  invented({ ...winter, id: 'resting', title: 'Resting on a mild afternoon', clock: '14:20', outside: winterWeek(47, 41), doing: 'idle', ...around({ living: 71, bedroom: 69, study: 72 }) }),
-  invented({ ...winter, id: 'warming-up', title: 'Warming up in the morning', clock: '06:40', outside: winterWeek(30), doing: 'heating', ...around({ living: 67, bedroom: 66, study: 67, bathFan: [[0.4, 0]] }) }),
+  invented({ ...winter, id: 'heating-evening', title: 'Heating on a cold evening', clock: '19:30', outside: winterWeek(33), doing: 'heating', wear: { humidifier: 35, uv_lamp: 64 }, ...around(evenRooms) }),
+  invented({ ...winter, id: 'resting', title: 'Resting on a mild afternoon', clock: '14:20', outside: winterWeek(47, 41), condition: 'partlycloudy', doing: 'idle', ...around({ living: 71, bedroom: 69, study: 72 }) }),
+  invented({ ...winter, id: 'warming-up', title: 'Warming up in the morning', clock: '06:40', outside: winterWeek(30), doing: 'heating', filterLeft: 8, wear: { humidifier: 72, uv_lamp: 5, electrostatic_cell: 'silent' }, ...around({ living: 67, bedroom: 66, study: 67, bathFan: [[0.4, 0]] }) }),
   invented({
     id: 'cooling', title: 'Cooling, one room too warm', clock: '16:10', condition: 'sunny', swing: 11, schedule: steady,
     outside: summerWeek(83), doing: 'cooling', humidity: [[-12, 59], [-6, 57], [0, 53]],
@@ -72,6 +72,7 @@ export const scenarios: ListedScenario[] = [
   }),
   invented({ ...winter, id: 'lockout', title: 'Furnace locked out', clock: '08:15', outside: winterWeek(29), faultSince: 2.6, ...around({ living: 62, bedroom: 61, study: 60 }) }),
   invented({ ...winter, id: 'silent', title: 'Thermostat not reporting', clock: '15:50', outside: winterWeek(38), silentSince: 0.7, ...around(evenRooms) }),
+  invented({ ...winter, id: 'offline', title: 'Online service down', clock: '18:25', outside: winterWeek(36), offlineSince: 0.4, humidifier: [[14, 0.5]], wear: { humidifier: 72, uv_lamp: 60 } }),
   invented({ ...winter, id: 'window-open', title: 'Heating with a window open', clock: '17:20', outside: winterWeek(35), doing: 'heating', ...around({ ...evenRooms, bedroom: 65, window: [[0.8, 0]] }) }),
   invented({
     id: 'smoke', title: 'Smoke outside, a window open', clock: '17:00', condition: 'fog', swing: 9, schedule: steady,

@@ -8,10 +8,19 @@ import { AirLevels } from './AirLevels.ts';
 import { Comfort } from './Comfort.ts';
 import { findingsOf, type Finding } from './Findings.ts';
 import { HumidityBand, type Dampness } from './HumidityBand.ts';
-import { HOUR, MINUTE, Runs } from './Runs.ts';
+import { partsOf, type PartStatus } from './PartStatus.ts';
+import { HOUR, MINUTE, Runs, SPAN } from './Runs.ts';
 import type { HourAhead, WeekLine } from './WeekLine.ts';
 
 export type Section = 'chart' | 'comfort' | 'humidity' | 'air';
+
+/** A stretch during which one target was held, or will be until the schedule changes it. */
+export interface Held {
+  from: number;
+  to: number;
+  low: number;
+  high: number;
+}
 
 /** Expected work this near the maximum always matters. */
 const NEAR_MAXIMUM = 0.85;
@@ -37,6 +46,7 @@ export class Story {
   readonly humidity?: { value: number; room?: string; band: HumidityBand; dampness: Dampness; coldest?: number };
   readonly findings: Finding[];
   readonly firstRead: FirstRead;
+  readonly parts: PartStatus[];
   /** What opens by itself, most pressing first. */
   readonly comesForward: ReadonlySet<Section>;
 
@@ -46,8 +56,8 @@ export class Story {
     this.formats = formats;
     this.system = house.systems[0]!;
     this.day = new Runs(this.system, now - 24 * HOUR, now);
-    this.runs = new Runs(this.system, now - 12 * HOUR, now);
-    const next = forecast.filter(({ at }) => at > now - HOUR && at < now + 12 * HOUR);
+    this.runs = new Runs(this.system, now - SPAN, now);
+    const next = forecast.filter(({ at }) => at > now - HOUR && at < now + SPAN);
     // Equipment that has shut itself off won't follow the weather, so nothing is expected of it.
     const stopped = this.system.faults.some(({ present }) => valueOf(present));
     this.ahead = (!stopped && line?.ahead(next)) || next.map(({ at, temperature }) => ({ at, temperature, share: 0 }));
@@ -58,6 +68,7 @@ export class Story {
     if (humidity) this.humidity = humidity;
     this.findings = findingsOf(house, this.air, now, formats).slice(0, MOST_OPEN);
     this.firstRead = new FirstRead(house, line, this.air, this.findings, formats, this.#justEnded());
+    this.parts = partsOf(this.system, this.activity, this.findings, formats);
 
     const sections: Section[] = [];
     if (this.air.urgent) sections.push('air');
@@ -92,6 +103,37 @@ export class Story {
     if (at > this.now + 12 * HOUR) return undefined;
     const half = 30 * MINUTE;
     return { at: Math.ceil(at / half) * half, target: gap < 0 ? target.low : target.high };
+  }
+
+  /** How long the system should run in the next 12 hours, and at what. Undefined without a week to go by. */
+  get expected(): { call: 'heat' | 'cool'; duration: number } | undefined {
+    const { now } = this;
+    const total = { heat: 0, cool: 0 };
+    for (const { at, call, share } of this.ahead)
+      if (call) total[call] += share * Math.max(0, Math.min(now + SPAN, at + HOUR) - Math.max(now, at));
+    if (!this.ahead.some(({ call }) => call)) return undefined;
+    const call = total.heat >= total.cool ? 'heat' : 'cool';
+    return { call, duration: total[call] };
+  }
+
+  /** What the thermostat held over the last 12 hours and holds until its next change. */
+  get held(): Held[] {
+    const { now } = this;
+    const zone = this.system.zones[0]!;
+    const held: Held[] = [];
+    for (const { from, to, value } of zone.targets.stretches(now - SPAN, now)) {
+      if (!value) continue;
+      const last = held.at(-1);
+      if (last && last.to === from && last.low === value.low && last.high === value.high) last.to = to;
+      else held.push({ from, to, low: value.low, high: value.high });
+    }
+    const last = held.at(-1);
+    if (last && last.to === now) {
+      const { nextChange } = zone;
+      const wait = nextChange === undefined ? SPAN : ((nextChange - this.formats.minutesOfDay(now) + 1440) % 1440 || 1440) * MINUTE;
+      last.to = now + Math.min(SPAN, wait);
+    }
+    return held;
   }
 
   /** House volumes of air through the filter in the last 24 hours. Needs the volume and a full day of airflow. */
