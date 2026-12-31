@@ -14,7 +14,7 @@ test('the built file works on its own', async ({ page }) => {
       hass: unknown;
       updateComplete: Promise<unknown>;
     };
-    card.setConfig({ systems: [{ zones: [{ entity: 'climate.a' }] }] });
+    card.setConfig({ house: { systems: [{ zones: [{ entity: 'climate.a' }] }] } });
     card.hass = {
       states: {
         'climate.a': { state: 'off', attributes: { hvac_action: 'off' }, last_updated: '2026-01-10T12:00:00Z' },
@@ -24,10 +24,10 @@ test('the built file works on its own', async ({ page }) => {
     document.body.append(card);
     await card.updateComplete;
     const listed = (window as unknown as { customCards: { type: string }[] }).customCards.map(({ type }) => type);
-    return { heading: card.shadowRoot?.querySelector('h2')?.textContent, listed };
+    return { heading: card.shadowRoot?.querySelector('h2')?.textContent, listed, dialog: customElements.get('hvac-card-editor') !== undefined };
   });
 
-  expect(result).toEqual({ heading: 'Off', listed: ['hvac-card'] });
+  expect(result).toEqual({ heading: 'Off', listed: ['hvac-card'], dialog: true });
 });
 
 test('the built file carries the licences of what is inside it', () => {

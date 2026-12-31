@@ -3,6 +3,7 @@ import type { Formats } from '../Formats.ts';
 import type { ForecastHour, House, SystemReadings } from '../model/House.ts';
 import { valueOf } from '../model/Reading.ts';
 import { Series } from '../model/Series.ts';
+import { CUBIC_FOOT } from '../model/Typical.ts';
 import { gapTo } from '../model/ZoneReadings.ts';
 import { AirLevels } from './AirLevels.ts';
 import { Comfort } from './Comfort.ts';
@@ -136,13 +137,13 @@ export class Story {
     return held;
   }
 
-  /** House volumes of air through the filter in the last 24 hours. Needs the volume and a full day of airflow. */
+  /** House volumes of air through the filter in the last 24 hours. Needs a full day of airflow. */
   get filterPasses(): number | undefined {
     const { volume } = this.house;
     const flow = Series.average(this.system.airflows, this.now - 24 * HOUR, this.now);
-    if (!volume || !flow || flow.known < 0.9 || this.system.airflow.mark === 'unknown') return undefined;
-    const minutes = MINUTES_PER_UNIT[this.system.airflow.unit ?? ''];
-    return minutes && (flow.value * minutes) / volume;
+    if (!flow || flow.known < 0.9 || this.system.airflow.mark === 'unknown') return undefined;
+    const inADay = A_DAY_OF[this.system.airflow.unit ?? ''];
+    return inADay && (flow.value * inADay) / volume.value;
   }
 
   /** The call whose fan is still running on. */
@@ -179,9 +180,9 @@ export class Story {
   }
 }
 
-/** Minutes in a day times what one unit of airflow moves per minute, in the matching unit of volume. */
-const MINUTES_PER_UNIT: Record<string, number | undefined> = {
-  'ft³/min': 1440,
+/** What one unit of airflow moves in a day, in m³. */
+const A_DAY_OF: Record<string, number | undefined> = {
+  'ft³/min': 1440 * CUBIC_FOOT,
   'm³/h': 24,
   'm³/min': 1440,
   'L/s': 86.4,

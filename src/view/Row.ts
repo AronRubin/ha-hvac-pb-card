@@ -1,4 +1,6 @@
 import { html, nothing, type TemplateResult } from 'lit';
+import type { Extra } from '../model/House.ts';
+import { valueOf } from '../model/Reading.ts';
 import { icon, type IconName } from './icons.ts';
 import { TimeAxis } from './TimeAxis.ts';
 import { renderRecent, type TrendOptions } from './Trend.ts';
@@ -45,3 +47,7 @@ export const renderRow = (row: Row, { now, width, open, reading, toggle }: RowOp
 /** One measured value a level down: what it is, how much, and whether that is worth noticing. */
 export const renderFact = (name: IconName, label: string, value: string, warning = false): TemplateResult => html`
   <div class="fact ${warning ? 'warning' : ''}">${icon(name, 20)}<span>${label}</span><span>${value}</span></div>`;
+
+/** Sensors the owner added that the card has no explanation for: their name and what they say. */
+export const renderExtras = (extras: readonly Extra[]): TemplateResult[] =>
+  extras.map(({ name, says }) => renderFact('info', name, valueOf(says) ?? 'not reporting'));

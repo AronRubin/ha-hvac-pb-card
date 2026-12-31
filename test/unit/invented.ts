@@ -24,7 +24,7 @@ export async function tell(id: string, change: (scenario: Scenario) => Scenario 
   const config = { type: 'custom:hvac-card', ...scenario.config };
   const now = home.now.getTime();
   const past = new PastStates();
-  const { attributes, states, airOnly } = HomeReader.entities(config);
+  const { attributes, states, airOnly } = HomeReader.entities(config.house);
   past.replace(
     await PastStates.fetch(home, [
       { entities: attributes, from: now - 168 * HOUR, attributes: true },
@@ -34,9 +34,9 @@ export async function tell(id: string, change: (scenario: Scenario) => Scenario 
   );
   const reader = new HomeReader(home, past);
   let forecast: ForecastHour[] = [];
-  await reader.followForecast(config.weather!, (hours) => (forecast = hours));
+  await reader.followForecast(config.house.weather!, (hours) => (forecast = hours));
   await Promise.resolve();
-  const house = reader.house(config);
+  const house = reader.house(config.house);
   const line = new WeekLine(house.systems[0]!, house.weather.temperatures, now);
   return { home, house, line, now, story: new Story(house, forecast, line, now, formats) };
 }

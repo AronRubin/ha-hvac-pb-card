@@ -1,6 +1,7 @@
 import { inventHouse, type Held, type HouseOptions } from './InventedHouse.ts';
 import { around } from './rooms.ts';
 import type { Scenario } from './Scenario.ts';
+import { crowd } from './crowd.ts';
 
 /** A scenario in the list. Its week is only played when someone asks for it, because that takes a moment. */
 export interface ListedScenario {
@@ -34,7 +35,7 @@ const bare: Scenario = {
   title: 'Only a thermostat, in °C',
   clock: '08:10',
   temperatureUnit: '°C',
-  config: { weather: 'weather.home', systems: [{ zones: [{ entity: 'climate.hallway' }] }] },
+  config: { house: { version: 1, weather: 'weather.home', systems: [{ zones: [{ entity: 'climate.hallway' }] }] } },
   entities: {
     'climate.hallway': {
       attributes: { friendly_name: 'Hallway', hvac_modes: ['off', 'heat'], temperature: 20, supported_features: 1 },
@@ -80,5 +81,6 @@ export const scenarios: ListedScenario[] = [
     ...around({ living: 75, bedroom: 75, study: 76, aqi: 172, particles: [[24, 6], [1.6, 21], [1.1, 38], [0.5, 47]], window: [[1.7, 0]] }),
   }),
   invented({ ...winter, id: 'no-air-sensors', title: 'No air sensors', clock: '19:30', outside: winterWeek(33), doing: 'heating', filterLeft: 85 }),
+  { id: 'busy-home', title: 'A busy home, to set up', play: () => crowd(inventHouse({ ...winter, id: 'busy-home', title: 'A busy home, to set up', clock: '19:30', outside: winterWeek(33), doing: 'heating', wear: { humidifier: 35, uv_lamp: 64 }, ...around(evenRooms) })) },
   { id: bare.id, title: bare.title, play: () => bare },
 ];

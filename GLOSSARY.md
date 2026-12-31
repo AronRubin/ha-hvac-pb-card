@@ -85,7 +85,7 @@ What the owner has entered about the house and its equipment, such as rooms, zon
 _Avoid_: Configuration, setup, profile
 
 **Extra**:
-A sensor the owner attaches to a **Part**, a **Room** or the **House** that the card has no explanation for. It shows its name and value in the details, never comes forward and never leads to an **Improvement**.
+A sensor the owner attaches to a **System**, a **Room** or the **House** that the card has no explanation for. It shows its name and value in the details, never comes forward and never leads to an **Improvement**.
 _Avoid_: Custom sensor, attribute, other
 
 **Assumed value**:

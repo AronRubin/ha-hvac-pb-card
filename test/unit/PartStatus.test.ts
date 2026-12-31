@@ -35,11 +35,13 @@ describe('partsOf', () => {
     const { burner } = await parts('heating-evening', (scenario) => ({
       ...scenario,
       config: {
-        ...scenario.config,
-        systems: scenario.config.systems.map((system) => ({
-          ...system,
-          parts: [{ type: 'burner' as const, effort_when_unreported: 40 }],
-        })),
+        house: {
+          ...scenario.config.house,
+          systems: scenario.config.house.systems.map((system) => ({
+            ...system,
+            parts: [{ type: 'burner' as const, effort_when_unreported: 40 }],
+          })),
+        },
       },
     }));
     expect(burner).toEqual(['Burner', 'about 40%', 'working']);

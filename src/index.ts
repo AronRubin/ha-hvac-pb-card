@@ -1,4 +1,5 @@
 import { HvacCard } from './HvacCard.ts';
+import { HvacCardEditor } from './setup/HvacCardEditor.ts';
 
 // Stored in every user's dashboard as `type: custom:hvac-card`. Never rename it.
 const CARD_TYPE = 'hvac-card';
@@ -11,6 +12,7 @@ declare global {
 
 if (!customElements.get(CARD_TYPE)) {
   customElements.define(CARD_TYPE, HvacCard);
+  customElements.define(`${CARD_TYPE}-editor`, HvacCardEditor);
   (window.customCards ??= []).push({
     type: CARD_TYPE,
     name: 'HVAC card',

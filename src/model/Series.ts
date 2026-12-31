@@ -68,6 +68,15 @@ export class Series<T> {
     return new Series(times.map((at) => ({ at, value: combine(this.at(at), other.at(at)) })));
   }
 
+  /** Several series of the same thing as one. A silent one is left out, and only when all are is the result unknown. */
+  static together(all: readonly Series<number>[], combine: (values: number[]) => number): Series<number> {
+    const times = [...new Set(all.flatMap(({ points }) => points.map(({ at }) => at)))].sort((a, b) => a - b);
+    return new Series(times.map((at) => {
+      const values = all.map((series) => series.at(at)).filter((value) => value !== undefined);
+      return { at, value: values.length ? combine(values) : undefined };
+    }));
+  }
+
   /** Time-weighted average of the known part, with the share of the span that was known. */
   static average(series: Series<number>, from: number, to: number): { value: number; known: number } | undefined {
     let total = 0;

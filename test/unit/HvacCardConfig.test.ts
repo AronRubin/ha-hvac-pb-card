@@ -2,23 +2,33 @@ import { describe, expect, it } from 'vitest';
 import { parseConfig } from '../../src/HvacCardConfig.ts';
 
 const zone = { entity: 'climate.a' };
+const systems = [{ zones: [zone] }];
 
 describe('parseConfig', () => {
-  it('accepts several systems and zones', () => {
-    const config = { type: 'custom:hvac-card', systems: [{ zones: [zone, { entity: 'climate.b' }] }, { zones: [zone] }] };
+  it.each([
+    ['several systems and zones', { version: 1, systems: [{ zones: [zone, { entity: 'climate.b' }] }, { zones: [zone] }] }],
+    ['a house without a thermostat yet', { systems: [] }],
+    ['one sensor or a list of them for a room', { systems, rooms: [{ name: 'A', temperature: 'sensor.a', humidity: ['sensor.b', 'sensor.c'] }] }],
+    ['a part and settings it does not know', { systems: [{ zones: [zone], parts: [{ type: 'boiler', entity: 5 }], new: 1 }], newer: true }],
+  ])('accepts %s and leaves it as it is', (_, house) => {
+    const config = { type: 'custom:hvac-card', house };
     expect(parseConfig(config)).toEqual(config);
   });
 
   it.each([
     ['nothing', null, 'no configuration'],
-    ['no systems', { systems: [] }, 'at least one system'],
-    ['a system without zones', { systems: [{}] }, 'at least one zone'],
-    ['a zone that is not a thermostat', { systems: [{ zones: [{ entity: 'light.a' }] }] }, 'thermostat'],
-    ['a part of an unknown type', { systems: [{ zones: [zone], parts: [{ type: 'boiler' }] }] }, 'air_conditioner'],
-    ['a room without a name', { systems: [{ zones: [zone] }], rooms: [{ temperature: 'sensor.a' }] }, 'needs a "name"'],
-    ['a scale it cannot judge', { systems: [{ zones: [zone] }], outdoor_air: [{ entity: 'sensor.a', scale: 'caqi' }] }, 'Leave it out'],
-    ['a volume of nothing', { volume: 0, systems: [{ zones: [zone] }] }, 'above 0'],
-    ['a weather source that is not weather', { weather: 'sun.sun', systems: [{ zones: [zone] }] }, 'weather entity'],
+    ['settings without a house', { systems }, 'under "house"'],
+    ['settings of a newer card', { house: { version: 2, systems } }, 'newer version'],
+    ['a house without systems', { house: {} }, 'must be a list'],
+    ['a system without zones', { house: { systems: [{}] } }, 'at least one zone'],
+    ['a zone that is not a thermostat', { house: { systems: [{ zones: [{ entity: 'light.a' }] }] } }, 'thermostat'],
+    ['a part without a type', { house: { systems: [{ zones: [zone], parts: [{}] }] } }, 'air_conditioner'],
+    ['speeds it does not know', { house: { systems: [{ zones: [zone], parts: [{ type: 'burner', speeds: 3 }] }] } }, 'one, two, many'],
+    ['a room without a name', { house: { systems, rooms: [{ temperature: 'sensor.a' }] } }, 'needs a "name"'],
+    ['a room sensor that is no entity', { house: { systems, rooms: [{ name: 'A', co2: ['sensor.a', 'b'] }] } }, '"co2"'],
+    ['a scale it cannot judge', { house: { systems, outdoor_air: [{ entity: 'sensor.a', scale: 'caqi' }] } }, 'Leave it out'],
+    ['a volume of nothing', { house: { volume: 0, systems } }, 'above 0'],
+    ['a weather source that is not weather', { house: { weather: 'sun.sun', systems } }, 'weather entity'],
   ])('refuses %s with a message for the user', (_, config, message) => {
     expect(() => parseConfig(config)).toThrow(message);
   });

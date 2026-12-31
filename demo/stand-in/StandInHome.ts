@@ -34,6 +34,9 @@ export class StandInHome implements HomeAssistant {
   readonly themes: { darkMode: boolean };
   readonly connected = true;
   readonly states: Record<string, HassEntity>;
+  readonly entities: NonNullable<HomeAssistant['entities']>;
+  readonly devices: NonNullable<HomeAssistant['devices']>;
+  readonly areas: NonNullable<HomeAssistant['areas']>;
   readonly connection: HomeAssistant['connection'];
   readonly scenario: Scenario;
   readonly #now: number;
@@ -43,11 +46,21 @@ export class StandInHome implements HomeAssistant {
     const [hours = 0, minutes = 0] = scenario.clock.split(':').map(Number);
     this.scenario = scenario;
     this.#now = new Date(day).setHours(hours, minutes, 0, 0);
-    this.config = { unit_system: { temperature: scenario.temperatureUnit } };
+    this.config = { unit_system: { temperature: scenario.temperatureUnit, length: scenario.temperatureUnit === '°C' ? 'km' : 'mi' } };
     this.locale = { language: 'en', time_format: scenario.temperatureUnit === '°C' ? '24' : '12' };
     this.themes = { darkMode: dark };
     this.#updates = new Map(Object.keys(scenario.entities).map((id) => [id, this.#play(id)]));
     this.states = Object.fromEntries([...this.#updates].map(([id, updates]) => [id, toEntity(id, updates.at(-1)!)]));
+    this.areas = Object.fromEntries(Object.entries(scenario.areas ?? {}).map(([id, name]) => [id, { area_id: id, name, temperature_entity_id: null, humidity_entity_id: null }]));
+    this.devices = Object.fromEntries(Object.entries(scenario.devices ?? {}).map(([id, { name, maker = null, area = null }]) => [id, { id, name, name_by_user: null, manufacturer: maker, area_id: area }]));
+    this.entities = Object.fromEntries(Object.entries(scenario.entities).map(([id, { origin }]) => [id, {
+      entity_id: id,
+      platform: origin?.platform ?? 'demo',
+      ...(origin?.key && { translation_key: origin.key }),
+      ...(origin?.device && { device_id: origin.device }),
+      ...(origin?.area && { area_id: origin.area }),
+      ...(origin?.category && { entity_category: origin.category }),
+    }]));
     this.connection = { subscribeMessage: (callback, message) => this.#subscribe(callback, message) };
   }
 

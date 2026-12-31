@@ -1,7 +1,7 @@
 import { html, nothing, type SVGTemplateResult, type TemplateResult } from 'lit';
 import type { RoomComfort } from '../analysis/Comfort.ts';
 import type { Story } from '../analysis/Story.ts';
-import type { Row } from './Row.ts';
+import { renderExtras, type Row } from './Row.ts';
 import { renderScale } from './Scale.ts';
 import { hasPast, renderTrend, type TrendOptions } from './Trend.ts';
 
@@ -60,9 +60,11 @@ export class ComfortRow implements Row {
   }
 
   detail = (width: number): TemplateResult => {
-    const { comfort, formats } = this.#story;
+    const { comfort, formats, house } = this.#story;
     const { rooms, silent } = comfort;
     const { trend } = this;
+    // A room's own extras carry its name, because several rooms often have a sensor called the same.
+    const extras = [...house.rooms.flatMap(({ name, extras: own }) => own.map((extra) => ({ ...extra, name: `${name}: ${extra.name}` }))), ...house.extras];
     const room = this.#singledOut;
     return html`
       ${hasPast(trend)
@@ -74,7 +76,8 @@ export class ComfortRow implements Row {
           ${rooms.map((room) => html`<span>${room.name}</span>${this.#scale(room, Math.round(width * 0.42))}<b>${formats.degrees(room.temperature)}</b>`)}
           ${silent.map((name) => html`<span>${name}</span><span class="quiet">not reporting</span><b>?</b>`)}
         </div>`
-        : nothing}`;
+        : nothing}
+      ${renderExtras(extras)}`;
   };
 
   #scale({ temperature, gap }: RoomComfort, width: number): SVGTemplateResult | typeof nothing {

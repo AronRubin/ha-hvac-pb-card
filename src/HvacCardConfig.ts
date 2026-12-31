@@ -1,18 +1,32 @@
-import type { WearingPart } from './model/House.ts';
+import type { PartKind, WearingPart } from './model/House.ts';
 
 /**
- * What the user's dashboard stores. PROVISIONAL until setup is designed: only the use of lists is settled,
- * so that a second system, zone or sensor never needs a new shape.
+ * What the user's dashboard stores (docs/setup.md). The house is a block of its own, and the look sits beside it
+ * (docs/adr/0006). Once the card is public, names are only added, never changed or reused.
  */
 export interface HvacCardConfig {
   type: string;
+  /** Lines over the runs in the chart, so that heat, cool and fan can be told apart without colour. */
+  pattern_fill?: boolean;
+  house: HouseDescription;
+}
+
+/** What the owner has entered about the house and its equipment. */
+export interface HouseDescription {
+  version?: number;
   weather?: string;
-  /** House volume, in ft³ or m³ to match the airflow's unit. */
+  /** Shows the temperature outdoors now. Work is still judged against the weather source. */
+  outdoor_temperature?: string;
+  /** In ft² or m², and ft or m, as the home is set. */
+  floor_area?: number;
+  ceiling_height?: number;
+  /** In ft³ or m³. Used instead of area times height. */
   volume?: number;
   rooms?: RoomConfig[];
-  outdoor_air?: { entity: string; scale?: 'us_aqi' | 'pm25' }[];
+  outdoor_air?: OutdoorAirConfig[];
   openings?: NamedEntity[];
   exhaust_fans?: NamedEntity[];
+  extras?: NamedEntity[];
   systems: SystemConfig[];
 }
 
@@ -21,24 +35,38 @@ export interface NamedEntity {
   name?: string;
 }
 
+/** One sensor or several. The dialog always saves a list; someone writing YAML may give a single one. */
+export type Sensors = string | string[];
+
 export interface RoomConfig {
   name: string;
-  temperature?: string;
-  humidity?: string;
-  particles?: string;
-  co2?: string;
+  temperature?: Sensors;
+  humidity?: Sensors;
+  particles?: Sensors;
+  co2?: Sensors;
+  extras?: NamedEntity[];
+}
+
+/** Without a scale the number is shown, but not judged, because some indexes run backwards. */
+export interface OutdoorAirConfig {
+  entity: string;
+  scale?: 'us_aqi' | 'pm25';
 }
 
 export interface SystemConfig {
-  zones: { entity: string }[];
+  zones: NamedEntity[];
   parts?: PartConfig[];
   faults?: NamedEntity[];
+  extras?: NamedEntity[];
 }
 
-export type PartConfig =
-  | SourceConfig
-  | { type: 'fan'; airflow?: string; max_airflow?: number }
-  | WearingPartConfig;
+export type PartConfig = SourceConfig | FanConfig | WearingPartConfig;
+
+export interface FanConfig {
+  type: 'fan';
+  airflow?: string;
+  max_airflow?: number;
+}
 
 /** Something that wears out. `remaining` is the percent of its life that is left, for a humidifier that of its pad. */
 export interface WearingPartConfig {
@@ -48,27 +76,43 @@ export interface WearingPartConfig {
   entity?: string;
 }
 
+export type Speeds = 'one' | 'two' | 'many';
+
 /** Something that makes or moves heat. */
 export interface SourceConfig {
   type: 'burner' | 'air_conditioner';
   effort?: string;
-  /** Percent to assume while it runs without giving a number. */
+  speeds?: Speeds;
+  /** Percent to assume while it runs without giving a number, instead of what its speeds suggest. */
   effort_when_unreported?: number;
 }
 
-const PART_TYPES = ['burner', 'air_conditioner', 'fan', 'filter', 'humidifier', 'uv_lamp', 'electrostatic_cell'];
+/** The shape this card writes. It reads every older one. */
+export const VERSION = 1;
+
+/** The parts this card can explain. A stored part of another type is kept, and only named. */
+export const PART_KINDS: readonly PartKind[] = ['burner', 'air_conditioner', 'fan', 'filter', 'humidifier', 'uv_lamp', 'electrostatic_cell'];
+export const isKnownPart = (part: { type: string }): part is PartConfig => (PART_KINDS as readonly string[]).includes(part.type);
+
+const SPEEDS = ['one', 'two', 'many'];
 const AIR_SCALES = ['us_aqi', 'pm25'];
+
+export const sensorsOf = (sensors: Sensors | undefined): string[] => (sensors === undefined ? [] : Array.isArray(sensors) ? sensors : [sensors]);
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const isEntity = (value: unknown): value is string => typeof value === 'string' && /^[a-z_]+\.[a-z0-9_]+$/.test(value);
+export const isEntity = (value: unknown): value is string => typeof value === 'string' && /^[a-z_]+\.[a-z0-9_]+$/.test(value);
 
-/** Checks a stored configuration. The messages are shown to the user on the dashboard. */
+/** Checks a stored configuration. The messages are shown to the user on the dashboard and in the dialog. */
 export function parseConfig(raw: unknown): HvacCardConfig {
   if (!isObject(raw)) throw new Error('The card has no configuration.');
-  const { systems, weather, volume } = raw;
-  if (!Array.isArray(systems) || systems.length === 0) throw new Error('Add at least one system under "systems".');
+  const { house } = raw;
+  if (!isObject(house)) throw new Error('Describe the house under "house", with its "systems".');
+  const { systems, weather, version } = house;
+  if (typeof version === 'number' && version > VERSION)
+    throw new Error('These settings were saved by a newer version of the card. Update the card, or reload the page.');
+  if (!Array.isArray(systems)) throw new Error('"systems" under "house" must be a list.');
   for (const system of systems) {
     const zones: unknown = isObject(system) ? system.zones : undefined;
     if (!Array.isArray(zones) || zones.length === 0) throw new Error('Each system needs at least one zone under "zones".');
@@ -78,26 +122,33 @@ export function parseConfig(raw: unknown): HvacCardConfig {
         throw new Error('Each zone needs an "entity" that is a thermostat, such as climate.living_room.');
     }
     for (const part of list(system, 'parts')) {
-      if (!PART_TYPES.includes(String(part.type)))
-        throw new Error(`Each part needs a "type": ${PART_TYPES.join(', ')}.`);
+      if (typeof part.type !== 'string' || !part.type) throw new Error(`Each part needs a "type", such as ${PART_KINDS.join(', ')}.`);
+      if (!isKnownPart({ type: part.type })) continue;
       optionalEntities(part, 'parts', ['effort', 'airflow', 'remaining', 'entity']);
       optionalNumbers(part, ['effort_when_unreported', 'max_airflow']);
+      if (part.speeds !== undefined && !SPEEDS.includes(String(part.speeds)))
+        throw new Error(`"speeds" can be ${SPEEDS.join(', ')}. Leave it out when you don't know.`);
     }
-    for (const fault of list(system, 'faults')) requireEntity(fault, 'faults');
+    for (const key of ['faults', 'extras']) for (const item of list(system, key)) requireEntity(item, key);
   }
   if (weather !== undefined && (typeof weather !== 'string' || !weather.startsWith('weather.')))
     throw new Error('"weather" must be a weather entity, such as weather.home.');
-  if (volume !== undefined) optionalNumbers(raw, ['volume']);
-  for (const room of list(raw, 'rooms')) {
+  optionalEntities(house, 'house', ['outdoor_temperature']);
+  optionalNumbers(house, ['floor_area', 'ceiling_height', 'volume']);
+  for (const room of list(house, 'rooms')) {
     if (typeof room.name !== 'string' || !room.name) throw new Error('Each room needs a "name".');
-    optionalEntities(room, 'rooms', ['temperature', 'humidity', 'particles', 'co2']);
+    for (const key of ['temperature', 'humidity', 'particles', 'co2']) {
+      const sensors = Array.isArray(room[key]) ? room[key] : room[key] === undefined ? [] : [room[key]];
+      if (!sensors.every(isEntity)) throw new Error(`"${key}" under "rooms" must be an entity, or a list of them.`);
+    }
+    for (const item of list(room, 'extras')) requireEntity(item, 'extras');
   }
-  for (const air of list(raw, 'outdoor_air')) {
+  for (const air of list(house, 'outdoor_air')) {
     requireEntity(air, 'outdoor_air');
     if (air.scale !== undefined && !AIR_SCALES.includes(String(air.scale)))
       throw new Error(`"scale" under "outdoor_air" can be ${AIR_SCALES.join(' or ')}. Leave it out for any other scale.`);
   }
-  for (const key of ['openings', 'exhaust_fans']) for (const item of list(raw, key)) requireEntity(item, key);
+  for (const key of ['openings', 'exhaust_fans', 'extras']) for (const item of list(house, key)) requireEntity(item, key);
   return raw as unknown as HvacCardConfig;
 }
 

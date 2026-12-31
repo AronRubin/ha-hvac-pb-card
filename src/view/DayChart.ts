@@ -14,6 +14,8 @@ export interface DayChartOptions {
   large: boolean;
   /** History has arrived. Until then the chart must not look like a day without runs. */
   ready: boolean;
+  /** Lines over the runs, for someone who can't tell the colours apart. */
+  patterns: boolean;
   /** The moment being read out, in milliseconds. */
   reading?: number;
   onResize: () => void;
@@ -45,7 +47,7 @@ export class DayChart {
     this.#options = options;
     this.#axis = TimeAxis.day(now, width);
     this.#temperatures = new TemperatureLines(story, this.#axis, large ? 132 : 84);
-    this.#lanes = [new WorkLane(story.runs, story.ahead, this.#axis, now, this.#temperatures.bottom + (large ? 38 : 20), large ? 64 : 50)];
+    this.#lanes = [new WorkLane(story.runs, story.ahead, this.#axis, now, this.#temperatures.bottom + (large ? 38 : 20), large ? 64 : 50, options.patterns)];
     this.#floor = this.#lanes.at(-1)!.floor;
     if (large && options.ready && system.maxAirflow && system.airflows.points.length) {
       this.#airTop = this.#floor + 26;

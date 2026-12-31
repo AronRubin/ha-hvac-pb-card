@@ -3,7 +3,7 @@ import { stageOf, type Stage } from '../analysis/Runs.ts';
 import type { Story } from '../analysis/Story.ts';
 import type { Level } from '../analysis/AirLevels.ts';
 import type { PartKind, WeatherReadings } from '../model/House.ts';
-import { airflowUnit, valueOf } from '../model/Reading.ts';
+import { airflowUnit, UNKNOWN, valueOf } from '../model/Reading.ts';
 import { gapTo } from '../model/ZoneReadings.ts';
 
 /** The weather outdoors, taken apart so that a theme can draw each piece. */
@@ -109,7 +109,7 @@ export class FlowFacts {
     }
 
     const zone = system.zones[0]!;
-    const [indoors, outdoors, target] = [valueOf(zone.temperature), valueOf(house.weather.temperature), valueOf(zone.target)];
+    const [indoors, outdoors, target] = [valueOf(zone.temperature), valueOf(house.weather.here ?? UNKNOWN) ?? valueOf(house.weather.temperature), valueOf(zone.target)];
     const celsius = house.temperatureUnit === '°C';
     const degree = celsius ? 1.8 : 1;
     if (indoors !== undefined) this.indoors = formats.degrees(indoors);

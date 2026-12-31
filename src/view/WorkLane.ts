@@ -8,6 +8,10 @@ const UNSAID = 0.6;
 
 export const HUE: Record<Call, string> = { heat: 'var(--heat)', cool: 'var(--cool)', fan: 'var(--quiet)' };
 
+/** Heat leans one way, cool the other, and fan lies level. */
+const LINES = svg`<defs>${([['heat', 45], ['cool', -45], ['fan', 90]] as const).map(([call, turn]) => svg`
+  <pattern id="lines-${call}" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(${turn})"><path d="M1 0V5" stroke="var(--card)" stroke-width="1.6" /></pattern>`)}</defs>`;
+
 /** What a block's height says: how hard the source worked, or for a call for fan alone, how fast the fan turned. */
 export const workOf = (call: Call, step: Pick<Step, 'effort' | 'flow'>): number | undefined => (call === 'fan' ? step.flow : step.effort);
 
@@ -19,14 +23,16 @@ export class WorkLane {
   readonly #now: number;
   readonly #top: number;
   readonly #height: number;
+  readonly #patterns: boolean;
 
-  constructor(runs: Runs, ahead: readonly HourAhead[], axis: TimeAxis, now: number, top: number, height: number) {
+  constructor(runs: Runs, ahead: readonly HourAhead[], axis: TimeAxis, now: number, top: number, height: number, patterns: boolean) {
     this.#runs = runs;
     this.#ahead = ahead;
     this.#axis = axis;
     this.#now = now;
     this.#top = top;
     this.#height = height;
+    this.#patterns = patterns;
   }
 
   get floor(): number {
@@ -36,6 +42,7 @@ export class WorkLane {
   render(ready: boolean): SVGTemplateResult {
     const { left, right } = this.#axis;
     return svg`
+      ${this.#patterns ? LINES : nothing}
       <path d="M${left} ${this.#top + 0.5}H${right}" stroke="var(--quiet)" stroke-dasharray="1 5" stroke-linecap="round" opacity=".7" />
       ${(['heat', 'cool'] as const).map((call) => this.#expected(call))}
       ${ready ? this.#runs.silences.map((silence) => this.#silence(silence)) : nothing}
@@ -56,8 +63,9 @@ export class WorkLane {
       const work = workOf(call, step);
       const height = this.#tall(work ?? UNSAID);
       const round = Math.min(3, width / 2);
-      return svg`<path class="run" d="M${from} ${this.floor}V${this.floor - height + round}q0 ${-round} ${round} ${-round}h${width - 2 * round}q${round} 0 ${round} ${round}V${this.floor}Z"
-        fill=${HUE[call]} fill-opacity=${work === undefined ? 0.45 : 1} stroke=${work === undefined ? HUE[call] : 'none'} />`;
+      const shape = `M${from} ${this.floor}V${this.floor - height + round}q0 ${-round} ${round} ${-round}h${width - 2 * round}q${round} 0 ${round} ${round}V${this.floor}Z`;
+      return svg`<path class="run" d=${shape}
+        fill=${HUE[call]} fill-opacity=${work === undefined ? 0.45 : 1} stroke=${work === undefined ? HUE[call] : 'none'} />${this.#patterns ? svg`<path d=${shape} fill="url(#lines-${call})" />` : nothing}`;
     });
   }
 

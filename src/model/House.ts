@@ -1,22 +1,33 @@
 import type { Reading } from './Reading.ts';
 import type { Series } from './Series.ts';
+import type { Volume } from './Typical.ts';
 import type { ZoneReadings } from './ZoneReadings.ts';
 
 /** The house and everything read about it at one moment (see docs/system-model.md). */
 export interface House {
   /** Unit of every temperature in the house. Readings in another unit are converted when they are read. */
   temperatureUnit: '°F' | '°C';
-  volume?: number;
+  volume: Volume;
   weather: WeatherReadings;
   outdoorAir: OutdoorAir[];
   rooms: Room[];
   openings: Opening[];
   exhaustFans: Switchable[];
+  extras: Extra[];
   systems: SystemReadings[];
 }
 
+/** A sensor the card has no explanation for. Shown in the details as it is, and never judged. */
+export interface Extra {
+  name: string;
+  says: Reading<string>;
+}
+
 export interface WeatherReadings {
+  /** What work is judged against. */
   temperature: Reading<number>;
+  /** From a sensor outdoors, if the owner has one. Only shown, because a sensor on a wall may stand in the sun. */
+  here?: Reading<number>;
   condition?: string;
   temperatures: Series<number>;
   /** Where the sun stands, if Home Assistant follows it: degrees above the horizon, and whether it is still climbing. */
@@ -39,6 +50,7 @@ export interface Room {
   temperatures: Series<number>;
   humidities: Series<number>;
   particlesPast: Series<number>;
+  extras: Extra[];
 }
 
 export interface Opening {
@@ -68,19 +80,24 @@ export type PartKind = 'burner' | 'air_conditioner' | 'fan' | WearingPart;
 export interface SystemReadings {
   zones: ZoneReadings[];
   parts: ReadonlySet<PartKind>;
+  /** Parts of a type this card does not know, by name. */
+  otherParts: string[];
   airflow: Reading<number>;
   airflows: Series<number>;
-  /** The most the fan moves: entered by the owner, or the highest seen. */
+  /** The most the fan moves: entered by the owner or typical, raised once more has been seen twice. */
   maxAirflow?: number;
   /** Each source's own effort, as a share of its maximum. */
   effort: { heat: Reading<number>; cool: Reading<number> };
   efforts: { heat: Series<number>; cool: Series<number> };
+  /** Whether a source's effort is worth a word such as "low": not with one speed, and not when it is only assumed. */
+  hasLevels: { heat: boolean; cool: boolean };
   /** Whether an effort was assumed because the source ran without giving a number. */
   effortsEstimated: { heat: Series<boolean>; cool: Series<boolean> };
   /** Share of its life that each part that wears out has left. A part without a reading is in here as unknown. */
   lives: ReadonlyMap<WearingPart, Reading<number>>;
   humidifiers: Switchable[];
   faults: Fault[];
+  extras: Extra[];
 }
 
 export interface ForecastHour {

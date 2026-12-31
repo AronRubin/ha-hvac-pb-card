@@ -387,6 +387,18 @@ export const styles = css`
     font-size: 14px;
     color: var(--ink-2);
   }
+  .empty {
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    padding: 36px 24px;
+    text-align: center;
+    text-wrap: balance;
+    color: var(--ink-2);
+  }
+  .beside {
+    padding: 8px 16px;
+  }
   .note.padded {
     padding: 0 16px 14px;
   }

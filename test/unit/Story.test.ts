@@ -92,7 +92,7 @@ describe('Story', () => {
   it('does not judge an outdoor index whose scale it does not know', async () => {
     const { story } = await read('smoke', (scenario) => ({
       ...scenario,
-      config: { ...scenario.config, outdoor_air: [{ entity: 'sensor.outdoor_index' }] },
+      config: { house: { ...scenario.config.house, outdoor_air: [{ entity: 'sensor.outdoor_index' }] } },
     }));
     expect(story.air).toMatchObject({ outdoorsUnjudged: 172 });
     expect(story.air.outdoors).toBeUndefined();

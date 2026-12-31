@@ -23,6 +23,10 @@ const SHAPES = {
   question: svg`<circle cx="12" cy="12" r="8.5"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 16.3v.2"/>`,
   'zoom-in': svg`<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M10.5 7.5v6M7.5 10.5h6"/>`,
   'zoom-out': svg`<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6"/>`,
+  add: svg`<path d="M12 5v14M5 12h14"/>`,
+  remove: svg`<path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13M10.5 10.5v6M13.5 10.5v6"/>`,
+  sun: svg`<circle cx="12" cy="12" r="4"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"/>`,
+  brush: svg`<path d="M20 4c-5 2-9 6-11 9l2 2c3-2 7-6 9-11zM8.5 14.5C5 14.5 6 18 3.5 19.5c3 1.5 8 .5 7-3"/>`,
   more: svg`<path d="M6 9.5l6 6 6-6"/>`,
   less: svg`<path d="M6 14.5l6-6 6 6"/>`,
 } as const;

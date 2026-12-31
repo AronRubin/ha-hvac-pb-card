@@ -53,8 +53,9 @@ function headlineOf(system: SystemReadings, findings: Finding[]): string {
   if (activity === undefined) return system.zones[0]!.reporting ? 'Activity not reported' : 'No word from the thermostat';
   if (activity !== 'heating' && activity !== 'cooling')
     return findings[0]?.kind === 'fault' && activity !== 'fan' ? 'Stopped by a fault' : HEADLINE[activity];
-  const effort = valueOf(system.effort[activity === 'heating' ? 'heat' : 'cool']);
-  return effort === undefined ? HEADLINE[activity] : `${HEADLINE[activity]}, ${LEVEL[stageOf(effort)]}`;
+  const call = activity === 'heating' ? 'heat' : 'cool';
+  const effort = valueOf(system.effort[call]);
+  return effort === undefined || !system.hasLevels[call] ? HEADLINE[activity] : `${HEADLINE[activity]}, ${LEVEL[stageOf(effort)]}`;
 }
 
 function verdictOf(

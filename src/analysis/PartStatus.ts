@@ -32,9 +32,9 @@ export function partsOf(system: SystemReadings, activity: Activity | undefined, 
     if (kind === faulty) return { ...about, says: 'Fault', state: 'fault' };
     switch (kind) {
       case 'burner':
-        return { ...about, ...source(activity, 'heating', system.effort.heat) };
+        return { ...about, ...source(activity, 'heating', system.effort.heat, system.hasLevels.heat) };
       case 'air_conditioner':
-        return { ...about, ...source(activity, 'cooling', system.effort.cool) };
+        return { ...about, ...source(activity, 'cooling', system.effort.cool, system.hasLevels.cool) };
       case 'fan':
         return { ...about, ...fan(system, activity, formats) };
       default:
@@ -48,11 +48,11 @@ type Said = Pick<PartStatus, 'says' | 'state'>;
 const SILENT: Said = { says: 'Not reporting', state: 'unknown' };
 const RESTING: Said = { says: 'Resting', state: 'resting' };
 
-function source(activity: Activity | undefined, when: Activity, effort: Reading<number>): Said {
+function source(activity: Activity | undefined, when: Activity, effort: Reading<number>, hasLevels: boolean): Said {
   if (activity === undefined) return SILENT;
   if (activity !== when) return RESTING;
   const share = valueOf(effort);
-  if (share === undefined) return { says: 'Working', state: 'working' };
+  if (share === undefined || !hasLevels) return { says: 'Working', state: 'working' };
   return { says: `${effort.mark === 'estimated' ? 'about ' : ''}${Math.round(share * 100)}%`, state: 'working' };
 }
 

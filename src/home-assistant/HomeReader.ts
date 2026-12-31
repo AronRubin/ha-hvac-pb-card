@@ -1,7 +1,8 @@
-import type { HvacCardConfig, PartConfig, RoomConfig, SourceConfig, SystemConfig, WearingPartConfig } from '../HvacCardConfig.ts';
-import type { ForecastHour, House, Room, Switchable, SystemReadings, WearingPart, WeatherReadings } from '../model/House.ts';
+import { isKnownPart, sensorsOf, type HouseDescription, type NamedEntity, type PartConfig, type RoomConfig, type SourceConfig, type SystemConfig, type WearingPartConfig } from '../HvacCardConfig.ts';
+import type { Extra, ForecastHour, House, Room, Switchable, SystemReadings, WearingPart, WeatherReadings } from '../model/House.ts';
 import { UNKNOWN, type Reading } from '../model/Reading.ts';
 import { Series } from '../model/Series.ts';
+import { TYPICAL, volumeOf } from '../model/Typical.ts';
 import type { Activity, Target, ZoneReadings } from '../model/ZoneReadings.ts';
 import { PastStates } from './PastStates.ts';
 import type { EntityMoment, HassEntity, HomeAssistant } from './types.ts';
@@ -42,10 +43,11 @@ export class HomeReader {
     this.#unit = hass.config.unit_system.temperature === '°C' ? '°C' : '°F';
   }
 
-  /** Every entity a configuration refers to, split by whether its readings are in its attributes. */
-  static entities(config: HvacCardConfig): { attributes: string[]; states: string[]; airOnly: string[] } {
+  /** Every entity a house description refers to, split by whether its readings are in its attributes. */
+  static entities(config: HouseDescription): { attributes: string[]; states: string[]; airOnly: string[] } {
     const present = (ids: (string | undefined)[]) => [...new Set(ids.filter((id) => id !== undefined))];
-    const parts = config.systems.flatMap((system) => system.parts ?? []);
+    const parts = config.systems.flatMap(partsIn);
+    const extras = [config, ...config.systems, ...(config.rooms ?? [])].flatMap((owner) => owner.extras ?? []);
     return {
       attributes: present([config.weather, ...config.systems.flatMap(({ zones }) => zones.map(({ entity }) => entity))]),
       states: present(
@@ -57,20 +59,22 @@ export class HomeReader {
       airOnly: present([
         ...parts.filter(wearsOut).flatMap(({ entity, remaining }) => [entity, remaining]),
         ...config.systems.flatMap((system) => (system.faults ?? []).map(({ entity }) => entity)),
-        ...(config.rooms ?? []).flatMap(({ temperature, humidity, particles, co2 }) => [temperature, humidity, particles, co2]),
-        ...[...(config.outdoor_air ?? []), ...(config.openings ?? []), ...(config.exhaust_fans ?? [])].map(({ entity }) => entity),
+        ...(config.rooms ?? []).flatMap(({ temperature, humidity, particles, co2 }) => [temperature, humidity, particles, co2].flatMap(sensorsOf)),
+        config.outdoor_temperature,
+        ...[...(config.outdoor_air ?? []), ...(config.openings ?? []), ...(config.exhaust_fans ?? []), ...extras].map(({ entity }) => entity),
       ]),
     };
   }
 
-  house(config: HvacCardConfig, onPurpose: (entityId: string, since: string) => boolean = () => false): House {
-    const { weather } = config;
+  house(config: HouseDescription, onPurpose: (entityId: string, since: string) => boolean = () => false): House {
+    const { weather, outdoor_temperature: sensor } = config;
     const sun = this.#sun();
     return {
       temperatureUnit: this.#unit,
-      ...(config.volume !== undefined && { volume: config.volume }),
+      volume: volumeOf(config, this.#hass.config.unit_system.length === 'mi' ? 'feet' : 'metres'),
       weather: {
         temperature: weather ? this.outdoorTemperature(weather) : UNKNOWN,
+        ...(sensor && { here: this.#read(sensor, (m) => this.#toHouseUnit(numberIn(m), this.#hass.states[sensor]), this.#unit) }),
         ...(weather && this.#reporting(weather) && { condition: this.#reporting(weather)!.state }),
         temperatures: weather ? this.#series(weather, (m) => this.#temperatureIn(m, 'temperature')) : new Series([]),
         ...(sun && { sun }),
@@ -88,12 +92,13 @@ export class HomeReader {
         onPurpose: onPurpose(entity, this.#hass.states[entity]?.last_changed ?? ''),
       })),
       exhaustFans: (config.exhaust_fans ?? []).map(({ entity, name }) => this.#switchable(entity, name)),
+      extras: this.#extras(config.extras),
       systems: config.systems.map((system) => this.#system(system)),
     };
   }
 
   /** A Zone as its climate entity reports it. Activity is never worked out from the mode. */
-  zone(entityId: string): ZoneReadings {
+  zone(entityId: string, name = this.#name(entityId)): ZoneReadings {
     const attributes = this.#reporting(entityId)?.attributes;
     const preset = attributes?.preset_mode;
     const nextChange = minutesOfDay(attributes?.next_activity_time);
@@ -102,7 +107,7 @@ export class HomeReader {
     const humidity = ({ attributes: a }: Moment) => (typeof a.current_humidity === 'number' ? a.current_humidity : undefined);
     return {
       id: entityId,
-      name: this.#name(entityId),
+      name,
       reporting: this.#reporting(entityId) !== undefined,
       activity: this.#read(entityId, activityIn),
       temperature: this.#read(entityId, temperature, this.#unit),
@@ -147,24 +152,28 @@ export class HomeReader {
   }
 
   #system(config: SystemConfig): SystemReadings {
-    const parts = config.parts ?? [];
-    const zones = config.zones.map(({ entity }) => this.zone(entity));
+    const parts = partsIn(config);
+    const zones = config.zones.map(({ entity, name }) => this.zone(entity, name));
     const fan = parts.find((part) => part.type === 'fan');
     const airflows = fan?.airflow ? this.#series(fan.airflow, numberIn) : new Series<number>([]);
-    const highest = Math.max(0, ...airflows.points.map(({ value }) => value ?? 0));
-    const maxAirflow = fan?.max_airflow ?? (highest || undefined);
-    const effort = (kind: SourceConfig['type'], activity: Activity) =>
-      this.#effort(parts.filter(isSource).find(({ type }) => type === kind), zones[0]!, activity);
-    const heat = effort('burner', 'heating');
-    const cool = effort('air_conditioner', 'cooling');
+    const airflow: Reading<number> = fan?.airflow ? this.#number(fan.airflow) : UNKNOWN;
+    const assumed = fan?.airflow ? TYPICAL.airflow[String(this.#hass.states[fan.airflow]?.attributes.unit_of_measurement)] : undefined;
+    const maxAirflow = Math.max(fan?.max_airflow ?? assumed ?? 0, seenTwice(airflows)) || undefined;
+    const source = (kind: SourceConfig['type']) => parts.filter(isSource).find(({ type }) => type === kind);
+    const [burner, cooler] = [source('burner'), source('air_conditioner')];
+    const heat = this.#effort(burner, zones[0]!, 'heating');
+    const cool = this.#effort(cooler, zones[0]!, 'cooling');
+    const hasLevels = (from: SourceConfig | undefined) => (from?.effort ?? from?.effort_when_unreported) !== undefined && from?.speeds !== 'one';
     return {
       zones,
       parts: new Set(parts.map(({ type }) => type)),
-      airflow: fan?.airflow ? this.#number(fan.airflow) : UNKNOWN,
+      otherParts: (config.parts ?? []).filter((part) => !isKnownPart(part)).map(({ type }) => inWords(type)),
+      airflow,
       airflows,
       ...(maxAirflow !== undefined && { maxAirflow }),
       effort: { heat: heat.now, cool: cool.now },
       efforts: { heat: heat.past, cool: cool.past },
+      hasLevels: { heat: hasLevels(burner), cool: hasLevels(cooler) },
       effortsEstimated: { heat: heat.estimated, cool: cool.estimated },
       lives: new Map(
         parts.filter(wearsOut).map(({ type, remaining }): [WearingPart, Reading<number>] => [
@@ -177,22 +186,26 @@ export class HomeReader {
         name: name ?? this.#name(entity),
         present: this.#read(entity, ({ state }) => RUNNING[state]),
       })),
+      extras: this.#extras(config.extras),
     };
   }
 
   /**
    * A source's effort while it is the one answering the call. Some equipment gives no number at its lowest
-   * setting; the owner can say what that means, and the reading is then marked estimated.
+   * setting, and most gives none at all. How many speeds it has then says what to assume, and the reading is
+   * marked estimated. With a single speed there is nothing to estimate: it runs at full or not at all.
    */
   #effort(source: SourceConfig | undefined, zone: ZoneReadings, when: Activity) {
     const nothing = { now: UNKNOWN as Reading<number>, past: new Series<number>([]), estimated: new Series<boolean>([]) };
     if (!source) return nothing;
-    const assumed = share(source.effort_when_unreported);
+    const { speeds } = source;
+    const assumed = share(source.effort_when_unreported) ?? (speeds && TYPICAL.effort[speeds]);
+    const mark = speeds === 'one' && source.effort_when_unreported === undefined ? 'known' : 'estimated';
     const reported = source.effort ? this.#series(source.effort, numberIn) : new Series<number>([]);
     const past = zone.activities.with(reported, (activity, percent) =>
       activity !== when ? undefined : percent ? Math.min(1, percent / 100) : assumed,
     );
-    const estimated = zone.activities.with(reported, (activity, percent) => activity === when && !percent && assumed !== undefined);
+    const estimated = zone.activities.with(reported, (activity, percent) => activity === when && !percent && assumed !== undefined && mark === 'estimated');
     const { activity } = zone;
     if (activity.mark === 'unknown' || activity.value !== when) return { ...nothing, past, estimated };
     const live: Reading<number> = source.effort ? this.#read(source.effort, numberIn) : UNKNOWN;
@@ -200,24 +213,56 @@ export class HomeReader {
       live.mark !== 'unknown' && live.value > 0
         ? { ...live, value: Math.min(1, live.value / 100) }
         : assumed !== undefined
-          ? { mark: 'estimated', value: assumed, updatedAt: activity.updatedAt }
+          ? { mark, value: assumed, updatedAt: activity.updatedAt }
           : UNKNOWN;
     return { now, past, estimated };
   }
 
-  #room({ name, temperature, humidity, particles, co2 }: RoomConfig): Room {
-    const number = (id: string | undefined) => (id ? this.#number(id) : UNKNOWN);
-    const degrees = (m: Moment) => this.#toHouseUnit(numberIn(m), this.#hass.states[temperature!]);
+  #room({ name, extras, ...sensors }: RoomConfig): Room {
+    const [temperature, humidity, particles, co2] = [sensors.temperature, sensors.humidity, sensors.particles, sensors.co2].map(sensorsOf);
+    const degrees = (id: string) => (m: Moment) => this.#toHouseUnit(numberIn(m), this.#hass.states[id]);
+    const asIs = () => numberIn;
+    const warmth = this.#together(temperature!, degrees, average, this.#unit);
+    const damp = this.#together(humidity!, asIs, average);
+    // Averaging would hide the one sensor that has something to say.
+    const dust = this.#together(particles!, asIs, highest);
     return {
       name,
-      temperature: temperature ? this.#read(temperature, degrees, this.#unit) : UNKNOWN,
-      humidity: number(humidity),
-      particles: number(particles),
-      co2: number(co2),
-      temperatures: temperature ? this.#series(temperature, degrees) : new Series([]),
-      humidities: humidity ? this.#series(humidity, numberIn) : new Series([]),
-      particlesPast: particles ? this.#series(particles, numberIn) : new Series([]),
+      temperature: warmth.now,
+      humidity: damp.now,
+      particles: dust.now,
+      co2: this.#together(co2!, asIs, highest).now,
+      temperatures: warmth.past,
+      humidities: damp.past,
+      particlesPast: dust.past,
+      extras: this.#extras(extras),
     };
+  }
+
+  /** Several sensors as one reading. Those that are silent are left out, and only when all are is it unknown. */
+  #together(ids: string[], reader: (id: string) => (moment: Moment) => number | undefined, combine: (values: number[]) => number, unit?: string) {
+    const all = ids.map((id) => {
+      const read = reader(id);
+      const own = this.#hass.states[id]?.attributes.unit_of_measurement;
+      return { now: this.#read(id, read, unit ?? (typeof own === 'string' ? own : undefined)), past: this.#series(id, read) };
+    });
+    const [first = { now: UNKNOWN as Reading<number>, past: new Series<number>([]) }] = all;
+    if (all.length < 2) return first;
+    const reporting = all.flatMap(({ now }) => (now.mark === 'unknown' ? [] : [now]));
+    const latest = reporting.toSorted((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())[0];
+    const now: Reading<number> = latest ? { ...latest, value: combine(reporting.map(({ value }) => value)) } : first.now;
+    return { now, past: Series.together(all.map(({ past }) => past), combine) };
+  }
+
+  /** In the words Home Assistant uses for it elsewhere. */
+  #extras(extras: NamedEntity[] = []): Extra[] {
+    return extras.map(({ entity, name }) => ({
+      name: name ?? this.#name(entity),
+      says: this.#read(entity, () => {
+        const state = this.#hass.states[entity]!;
+        return this.#hass.formatEntityState?.(state) ?? [state.state, state.attributes.unit_of_measurement].filter(Boolean).join(' ');
+      }),
+    }));
   }
 
   #switchable(entityId: string, name = this.#name(entityId)): Switchable {
@@ -278,6 +323,23 @@ export class HomeReader {
     return value;
   }
 }
+
+const partsIn = (system: SystemConfig): PartConfig[] => (system.parts ?? []).filter(isKnownPart);
+
+const inWords = (type: string): string => type.charAt(0).toUpperCase() + type.slice(1).replaceAll('_', ' ');
+
+const average = (values: number[]): number => values.reduce((sum, value) => sum + value, 0) / values.length;
+const highest = (values: number[]): number => Math.max(...values);
+
+/** The highest value that was reached more than once, so that one false reading does not set a scale. */
+const seenTwice = ({ points }: Series<number>): number => {
+  let [first, second] = [0, 0];
+  for (const { value = 0 } of points) {
+    if (value > first) [first, second] = [value, first];
+    else if (value > second) second = value;
+  }
+  return second;
+};
 
 const isSource = (part: PartConfig): part is SourceConfig => part.type === 'burner' || part.type === 'air_conditioner';
 

@@ -25,7 +25,10 @@
       }
       form { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 16px; }
       select { font: inherit; }
-      #card { max-width: var(--card-width, 430px); }
+      #card { flex: none; width: 100%; max-width: var(--card-width, 430px); }
+      #both { display: flex; flex-wrap: wrap; align-items: start; gap: 24px; }
+      #setup { flex: 1 1 320px; min-width: 0; max-width: 520px; }
+      #setup:empty { display: none; }
     </style>
   </head>
   <body>
@@ -45,8 +48,15 @@
           <option value="620">Wide</option>
         </select>
       </label>
+      <label>Setup dialog
+        <select name="setup">
+          <option value="">Closed</option>
+          <option value="open">Open</option>
+          <option value="new">Open, for a card just added</option>
+        </select>
+      </label>
     </form>
-    <div id="card"></div>
+    <div id="both"><div id="setup"></div><div id="card"></div></div>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

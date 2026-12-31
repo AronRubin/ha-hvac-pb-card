@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { parseConfig } from '../../src/HvacCardConfig.ts';
 import { HomeReader } from '../../src/home-assistant/HomeReader.ts';
-import type { HomeAssistant } from '../../src/home-assistant/types.ts';
+import { PastStates } from '../../src/home-assistant/PastStates.ts';
+import type { EntityMoment, HomeAssistant } from '../../src/home-assistant/types.ts';
 
 const at = '2026-01-10T19:30:00.000Z';
 
@@ -52,7 +53,7 @@ describe('HomeReader.house', () => {
   const entity = (state: string, attributes: Record<string, unknown> = {}) => ({ state, attributes, last_changed: at, last_updated: at });
   const house = (states: Record<string, object>, extra: object) =>
     new HomeReader({ states, config: { unit_system: { temperature: '°F' } } } as unknown as HomeAssistant).house(
-      parseConfig({ systems: [{ zones: [{ entity: 'climate.a' }], ...(extra as { system?: object }).system }], ...extra }),
+      parseConfig({ house: { systems: [{ zones: [{ entity: 'climate.a' }], ...(extra as { system?: object }).system }], ...extra } }).house,
     );
   const heating = entity('heat', { hvac_action: 'heating' });
 
@@ -74,6 +75,65 @@ describe('HomeReader.house', () => {
       { openings: [{ entity: 'binary_sensor.w' }], system: { faults: [{ entity: 'binary_sensor.f' }] } },
     );
     expect([openings[0]!.open.mark, systems[0]!.faults[0]!.present.mark]).toEqual(['unknown', 'unknown']);
+  });
+
+  const past = (...values: number[]) => values.map((value, n) => ({ at: n, state: String(value), attributes: {} }));
+  const withPast = (states: Record<string, object>, history: Record<string, EntityMoment[]>, described: object, length = 'mi') => {
+    const known = new PastStates();
+    known.replace(new Map(Object.entries(history)));
+    const { house: description } = parseConfig({ house: { systems: [{ zones: [{ entity: 'climate.a' }] }], ...described } });
+    return new HomeReader({ states, config: { unit_system: { temperature: '°F', length } } } as unknown as HomeAssistant, known).house(description);
+  };
+
+  it.each([
+    ['one', { mark: 'known', value: 1 }, false],
+    ['two', { mark: 'estimated', value: 0.65 }, false],
+    ['many', { mark: 'estimated', value: 0.4 }, false],
+    [undefined, { mark: 'unknown' }, false],
+  ])('assumes an effort from %s speeds, and never puts it in words', (speeds, effort, words) => {
+    const [system] = house({ 'climate.a': heating }, { system: { parts: [{ type: 'burner', ...(speeds && { speeds }) }] } }).systems;
+    expect(system!.effort.heat).toMatchObject(effort);
+    expect(system!.hasLevels.heat).toBe(words);
+  });
+
+  it('averages the temperature of several sensors in a room, and takes the worst of their particles', () => {
+    const { rooms } = house(
+      { 'climate.a': heating, 'sensor.a': entity('66', { unit_of_measurement: '°F' }), 'sensor.b': entity('20', { unit_of_measurement: '°C' }), 'sensor.c': entity('unavailable'), 'sensor.d': entity('4'), 'sensor.e': entity('30') },
+      { rooms: [{ name: 'Room', temperature: ['sensor.a', 'sensor.b', 'sensor.c'], particles: ['sensor.d', 'sensor.e'] }, { name: 'Silent', temperature: ['sensor.c', 'sensor.c'] }] },
+    );
+    expect(rooms[0]!.temperature).toMatchObject({ mark: 'known', value: 67 });
+    expect(rooms[0]!.particles).toMatchObject({ value: 30 });
+    expect(rooms[1]!.temperature.mark).toBe('unknown');
+  });
+
+  it('raises the most a fan moves only once more has been seen twice', () => {
+    const fan = (max: object, ...values: number[]) =>
+      withPast({ 'climate.a': heating, 'sensor.f': entity('600', { unit_of_measurement: 'ft³/min' }) }, { 'sensor.f': past(...values) },
+        { systems: [{ zones: [{ entity: 'climate.a' }], parts: [{ type: 'fan', airflow: 'sensor.f', ...max }] }] }).systems[0]!.maxAirflow;
+    expect(fan({}, 600, 700)).toBe(1200);
+    expect(fan({}, 600, 5000, 700)).toBe(1200);
+    expect(fan({}, 600, 1400, 700, 1390)).toBe(1390);
+    expect(fan({ max_airflow: 900 }, 600, 700)).toBe(900);
+  });
+
+  it('works out the volume, and says when any of it was assumed', () => {
+    const volume = (described: object, length?: string) => withPast({ 'climate.a': heating }, {}, described, length).volume;
+    expect(volume({ floor_area: 1000, ceiling_height: 10 })).toEqual({ value: expect.closeTo(283.17, 1), assumed: false });
+    expect(volume({ floor_area: 100, ceiling_height: 3 }, 'km')).toEqual({ value: 300, assumed: false });
+    expect(volume({ floor_area: 100 }, 'km')).toEqual({ value: 250, assumed: true });
+    expect(volume({ floor_area: 100, volume: 500 }, 'km')).toEqual({ value: 500, assumed: false });
+    expect(volume({}, 'km')).toEqual({ value: 300, assumed: true });
+  });
+
+  it('names a part it does not know instead of stopping', () => {
+    const [system] = house({ 'climate.a': heating }, { system: { parts: [{ type: 'heat_recovery', entity: 7 }, { type: 'filter' }] } }).systems;
+    expect(system!.otherParts).toEqual(['Heat recovery']);
+    expect([...system!.parts]).toEqual(['filter']);
+  });
+
+  it('shows an extra as it is, and as unknown when it is silent', () => {
+    const { extras } = house({ 'climate.a': heating, 'sensor.v': entity('240', { unit_of_measurement: 'V' }), 'sensor.w': entity('unavailable') }, { extras: [{ entity: 'sensor.v', name: 'Mains' }, { entity: 'sensor.w' }] });
+    expect(extras).toMatchObject([{ name: 'Mains', says: { value: '240 V' } }, { name: 'sensor.w', says: { mark: 'unknown' } }]);
   });
 
   it('asks a humidifier what it does, not whether it is switched on', () => {

@@ -1,4 +1,4 @@
-import type { HvacCardConfig } from '../../src/HvacCardConfig.ts';
+import type { HouseDescription } from '../../src/HvacCardConfig.ts';
 import { sensor, switched } from './InventedHouse.ts';
 import type { ScenarioEntity } from './Scenario.ts';
 
@@ -17,18 +17,20 @@ export interface AroundOptions {
 }
 
 /** Three rooms with sensors, a window contact, two exhaust fans and an outdoor index. */
-export function around(options: AroundOptions): { others: Record<string, ScenarioEntity>; config: Partial<HvacCardConfig> } {
+export function around(options: AroundOptions): { others: Record<string, ScenarioEntity>; config: Partial<HouseDescription>; areas: Record<string, string> } {
   const { living, bedroom, study, particles = [[24, 4]], co2 = 690, aqi = 28, window = [], bathFan = [[8.2, 7.8]] } = options;
+  const inArea = (area: string, entity: ScenarioEntity, more: object = {}): ScenarioEntity => ({ ...entity, attributes: { ...entity.attributes, ...more }, origin: { platform: 'zha', area } });
   return {
+    areas: { living: 'Living room', bedroom: 'Bedroom', study: 'Study', bath: 'Bathroom', garden: 'Garden' },
     others: {
-      'sensor.living_room_temperature': sensor('Living room temperature', '°F', [[24, living]]),
-      'sensor.bedroom_temperature': sensor('Bedroom temperature', '°F', [[24, bedroom]]),
-      'sensor.study_temperature': sensor('Study temperature', '°F', [[24, study]]),
-      'sensor.living_room_particles': sensor('Living room PM2.5', 'µg/m³', particles),
-      'sensor.bedroom_co2': sensor('Bedroom CO₂', 'ppm', [[24, co2]]),
-      'sensor.outdoor_index': sensor('Outdoor air quality index', undefined, [[24, aqi]]),
+      'sensor.living_room_temperature': inArea('living', sensor('Living room temperature', '°F', [[24, living]]), { device_class: 'temperature' }),
+      'sensor.bedroom_temperature': inArea('bedroom', sensor('Bedroom temperature', '°F', [[24, bedroom]]), { device_class: 'temperature' }),
+      'sensor.study_temperature': inArea('study', sensor('Study temperature', '°F', [[24, study]]), { device_class: 'temperature' }),
+      'sensor.living_room_particles': inArea('living', sensor('Living room PM2.5', 'µg/m³', particles), { device_class: 'pm25' }),
+      'sensor.bedroom_co2': inArea('bedroom', sensor('Bedroom CO₂', 'ppm', [[24, co2]]), { device_class: 'carbon_dioxide' }),
+      'sensor.outdoor_index': { ...inArea('garden', sensor('Outdoor air quality index', undefined, [[24, aqi]]), { device_class: 'aqi' }), origin: { platform: 'airnow', area: 'garden' } },
       'binary_sensor.bedroom_window': switched('Bedroom window', window, { device_class: 'window' }),
-      'fan.bathroom': switched('Bathroom fan', bathFan),
+      'fan.bathroom': inArea('bath', switched('Bathroom fan', bathFan)),
       'switch.kitchen_hood': switched('Kitchen hood', [[2.4, 2]]),
     },
     config: {

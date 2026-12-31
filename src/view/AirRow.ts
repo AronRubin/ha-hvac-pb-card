@@ -36,7 +36,7 @@ export class AirRow implements Row {
     const { air, filterPasses } = this.#story;
     if (air.particles) return `${capital(air.particles.level)} air`;
     if (air.co2) return `${capital(STALE[air.co2.level])} air`;
-    if (filterPasses !== undefined) return `Air filtered ${Math.round(filterPasses)}×`;
+    if (filterPasses !== undefined) return `Air filtered ${this.#about}${Math.round(filterPasses)}×`;
     if (air.outdoors) return `${capital(air.outdoors.level)} air outside`;
     return this.#left === undefined ? 'No air sensor' : 'Filter';
   }
@@ -56,6 +56,11 @@ export class AirRow implements Row {
 
   get #left(): number | undefined {
     return valueOf(this.#story.system.lives.get('filter') ?? { mark: 'unknown' });
+  }
+
+  /** The count is only as good as the house's volume. */
+  get #about(): string {
+    return this.#story.house.volume.assumed ? 'about ' : '';
   }
 
   /** Fine particles indoors. Without a sensor for them the air outside, which says so. */
@@ -102,7 +107,7 @@ export class AirRow implements Row {
     const inRoom = (room: string | undefined) => (this.#story.house.rooms.length > 1 && room ? `, ${room}` : '');
     const filter = [
       left !== undefined && (left <= DUE ? 'due for a change' : `${Math.round(left * 100)}% left`),
-      filterPasses !== undefined && `${Math.round(filterPasses)}× in 24 h`,
+      filterPasses !== undefined && `${this.#about}${Math.round(filterPasses)}× in 24 h`,
     ].filter(Boolean).join(' · ');
     return html`
       ${trend && hasPast(trend)
@@ -132,6 +137,7 @@ export class AirRow implements Row {
       air.particles || air.outdoors ? 'Levels follow the US EPA scale for outdoor air.' : 'Without a particle sensor the card can’t say how clean the air is.',
       air.co2 && 'CO₂ tells how much fresh air there is, not how clean it is.',
       filterPasses !== undefined && 'Filter passes count the same indoor air going round, not fresh air.',
+      filterPasses !== undefined && this.#story.house.volume.assumed && 'They assume a house of typical size, because none is set.',
     ];
     return sources.filter(Boolean).join(' ');
   }

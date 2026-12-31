@@ -9,7 +9,7 @@ const scenario: Scenario = {
   title: 'Test',
   clock: '12:00',
   temperatureUnit: '°C',
-  config: { systems: [] },
+  config: { house: { systems: [] } },
   entities: {
     'climate.a': {
       attributes: { temperature: 20 },

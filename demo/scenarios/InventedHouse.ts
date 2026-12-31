@@ -1,4 +1,4 @@
-import type { HvacCardConfig, PartConfig } from '../../src/HvacCardConfig.ts';
+import type { HouseDescription, PartConfig } from '../../src/HvacCardConfig.ts';
 import type { Scenario, ScenarioEntity } from './Scenario.ts';
 
 type Past = ScenarioEntity['past'];
@@ -34,7 +34,8 @@ export interface HouseOptions {
   fanSince?: number;
   /** Everything else in the home, by entity id, and where the card is told to find it. */
   others?: Record<string, ScenarioEntity>;
-  config?: Partial<Omit<HvacCardConfig, 'type' | 'systems'>>;
+  config?: Partial<Omit<HouseDescription, 'systems'>>;
+  areas?: Record<string, string>;
   humidifier?: [from: number, to: number][];
   filterLeft?: number;
   /** Percent of its life each other part has left. A part given without one says nothing about itself. */
@@ -42,6 +43,18 @@ export interface HouseOptions {
   /** When the sun rises and sets, on the scenario's clock. */
   sun?: [rises: string, sets: string];
 }
+
+/** What the thermostat's integration calls its own entities. */
+const KEYS: Record<string, string | undefined> = {
+  'climate.downstairs': 'thermostat',
+  'sensor.furnace_airflow': 'airflow',
+  'sensor.furnace_output': 'idu_var',
+  'sensor.furnace_filter': 'filter_remaining',
+  'binary_sensor.furnace_lockout': 'indoor_unit_lockout',
+  'binary_sensor.humidifier': 'humidifier_running',
+  'sensor.humidifier_life': 'humidifier_remaining',
+  'sensor.uv_lamp_life': 'uv_lamp_remaining',
+};
 
 const STEP = 1 / 60;
 const DAYS = 7.5;
@@ -174,8 +187,9 @@ export function inventHouse(options: HouseOptions): Scenario {
   /** What the equipment reports, up to the moment its online service went down. */
   const equipment = (entities: Record<string, ScenarioEntity>): Record<string, ScenarioEntity> => {
     const { offlineSince: since } = options;
-    if (since === undefined) return entities;
-    return Object.fromEntries(Object.entries(entities).map(([id, entity]) => [id, { ...entity, past: [...entity.past.filter(([ago]) => ago > since), [since, 'unavailable']] }]));
+    const ours = Object.fromEntries(Object.entries(entities).map(([id, entity]) => [id, { ...entity, origin: { platform: 'ha_carrier', key: KEYS[id] ?? '', device: 'equipment' } }]));
+    if (since === undefined) return ours;
+    return Object.fromEntries(Object.entries(ours).map(([id, entity]) => [id, { ...entity, past: [...entity.past.filter(([ago]) => ago > since), [since, 'unavailable']] }]));
   };
   const hourly = Array.from({ length: DAYS * 24 }, (_, n) => DAYS * 24 - n - 0.5);
   return {
@@ -183,13 +197,16 @@ export function inventHouse(options: HouseOptions): Scenario {
     title: options.title,
     clock: clockOf(clock + shift),
     temperatureUnit: '°F',
-    config: {
+    areas: { hall: 'Hall', ...options.areas },
+    devices: { equipment: { name: 'Furnace', maker: 'Carrier', area: 'hall' } },
+    config: { house: {
+      version: 1,
       weather: 'weather.home',
       volume: 15000,
       ...options.config,
       systems: [
         {
-          zones: [{ entity: 'climate.downstairs' }],
+          zones: [{ entity: 'climate.downstairs', name: 'Downstairs' }],
           parts: [
             { type: 'burner', effort: 'sensor.furnace_output' },
             { type: 'air_conditioner' },
@@ -201,7 +218,7 @@ export function inventHouse(options: HouseOptions): Scenario {
           faults: [{ entity: 'binary_sensor.furnace_lockout', name: 'Furnace locked out' }],
         },
       ],
-    },
+    } },
     entities: {
       ...equipment({
         'climate.downstairs': {
