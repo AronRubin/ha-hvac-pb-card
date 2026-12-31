@@ -84,6 +84,14 @@ _Avoid_: Contact, sensor
 What the owner has entered about the house and its equipment, such as rooms, zones, sensors, volume and system size. How a card looks is not part of it.
 _Avoid_: Configuration, setup, profile
 
+**Extra**:
+A sensor the owner attaches to a **Part**, a **Room** or the **House** that the card has no explanation for. It shows its name and value in the details, never comes forward and never leads to an **Improvement**.
+_Avoid_: Custom sensor, attribute, other
+
+**Assumed value**:
+A typical value used because the owner entered none, such as the house's volume. It is always marked and may describe, but no **Improvement** rests on it. A rough value the owner entered is not assumed.
+_Avoid_: Default, guess, fallback
+
 **Owner's note**:
 Something the owner tells the card that no sensor can, such as an **Opening** being open on purpose, a changed filter, or an **Improvement** that is not a problem here.
 _Avoid_: Mark (that is what a reading carries), dismissal, override

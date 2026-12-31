@@ -68,7 +68,7 @@ A **Circuit** carries something. A **Heat flow** is heat crossing from one place
 | | Meaning | When not reported |
 |---|---|---|
 | Kind of call | hue | taken from the reported action |
-| Effort | the main machine's share of its own maximum | single-stage equipment: full. Otherwise unknown, drawn plain |
+| Effort | the main machine's share of its own maximum | one speed: full. Two or many speeds: the typical lowest setting, marked estimated ([setup](setup.md#when-something-isnt-known)). Otherwise unknown, drawn plain |
 | Backup heat | a separate mark | not drawn |
 | Flow | what the delivering circuit moves, as a share of its own maximum | a real amount, then a speed or percentage, then moving or still, then unknown. The last two give every block the same height |
 
@@ -80,7 +80,7 @@ A **Circuit** carries something. A **Heat flow** is heat crossing from one place
 Every reading carries its value, unit, age, and one of three marks:
 
 - **Known:** measured, or reported by the maker's equipment.
-- **Estimated:** calculated, entered by the owner, or typical for this equipment.
+- **Estimated:** calculated, entered by the owner, or typical for this equipment. Only the last is an **Assumed value**, and no **Improvement** may rest on it.
 - **Unknown:** never drawn as off, closed or fine.
 
 The exact source is kept for "How it knows". **Amounts may be estimated; activity may not.** The one allowed conclusion: if a system has a single possible source, a call being answered means that source runs. Activity from an integration known to guess (heating whenever the mode is heat) is marked estimated, and the first read softens its wording.

@@ -6,6 +6,7 @@ A Home Assistant card that explains a home's heating, cooling and hot water. The
 
 - [GLOSSARY.md](GLOSSARY.md): the words to use in code, tests and text, and the ones to avoid.
 - [docs/system-model.md](docs/system-model.md): what every picture, chart and finding is built from.
+- [docs/setup.md](docs/setup.md): how an owner describes the house, and what is saved.
 - [docs/adr/](docs/adr/): decisions that look odd without their reasons.
 
 ## Never
@@ -35,7 +36,7 @@ A Home Assistant card that explains a home's heating, cooling and hot water. The
   5. `picture`: `FlowFacts` is what every theme is given; `CutawayPicture` draws it. A theme never works anything out.
 - What opens by itself, and at which limits, is in [docs/system-model.md](docs/system-model.md#what-comes-forward-by-itself).
 - Unknown is never shown as off, closed or fine, and activity is never guessed from the mode.
-- Configuration is lists all the way down, even while only the first entry is used. Its shape is provisional until setup is designed.
+- Configuration is lists all the way down, even while only the first entry is used. The shape it will get, and how setup works, is in [docs/setup.md](docs/setup.md); the code still has the older, flat one.
 - Use Home Assistant's theme variables and `ha-card`. Its other `ha-*` elements can change in any release, so don't rely on them.
 - `demo/stand-in/StandInHome.ts` imitates Home Assistant for the demo, the tests and the README pictures. It refuses whatever it does not imitate. Before adding a reply, check the real shape in Home Assistant's source.
 - Scenarios are in `demo/scenarios`. `InventedHouse` plays a week of an invented home from a few options; a scenario is played only when it is opened, because that takes a moment.
