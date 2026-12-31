@@ -117,7 +117,7 @@ An assumed value may describe, but no **Improvement** rests on one. The empty fi
 
 ## What is saved
 
-A draft. Names can still change until the first public release, and after that they are only added ([ADR 0006](adr/0006-house-description-in-its-own-block.md)).
+Since the first public release, names are only added, never changed or reused ([ADR 0006](adr/0006-house-description-in-its-own-block.md)).
 
 ```yaml
 type: custom:hvac-card

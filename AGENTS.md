@@ -25,6 +25,11 @@ A Home Assistant card that explains a home's heating, cooling and hot water. The
 | `npm test` | Unit tests |
 | `npm run test:browser` | Builds, then tests the demo page and the built file in Chromium and Firefox |
 | `npm run build` | The one file users install, in `dist/` |
+| `npm run pictures` | Takes the README pictures again from the invented homes, into `docs/pictures/` |
+
+## Releases
+
+The Marketplace installs the file attached to the newest release. Raise the version in `package.json`, commit, then push a tag of the same number, such as `v0.1.0`: `release.yml` builds and publishes it. `validate.yml` checks the Marketplace's rules, which include a picture in the README.
 
 ## How it is put together
 
@@ -37,7 +42,7 @@ A Home Assistant card that explains a home's heating, cooling and hot water. The
   6. `setup`: the dialog. Each section is a class that says in one line what is set. `Draft` makes every change and keeps settings it does not know. Ask only for what the card uses.
 - What opens by itself, and at which limits, is in [docs/system-model.md](docs/system-model.md#what-comes-forward-by-itself).
 - Unknown is never shown as off, closed or fine, and activity is never guessed from the mode.
-- Configuration is lists all the way down, even while only the first entry is used. The shape, and how setup works, is in [docs/setup.md](docs/setup.md).
+- Configuration is lists all the way down. The shape, and how setup works, is in [docs/setup.md](docs/setup.md).
 - Use Home Assistant's theme variables and `ha-card`. Its other `ha-*` elements can change in any release, so don't rely on them. The dialog's entity picker is the one exception, and has a text box to fall back on.
 - `demo/stand-in/StandInHome.ts` imitates Home Assistant for the demo, the tests and the README pictures. It refuses whatever it does not imitate. Before adding a reply, check the real shape in Home Assistant's source.
 - Scenarios are in `demo/scenarios`. `InventedHouse` plays a week of an invented home from a few options; a scenario is played only when it is opened, because that takes a moment.

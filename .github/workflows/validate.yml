@@ -1,0 +1,22 @@
+name: Validate
+
+# Checks the repository against the Marketplace's own rules, which can also change while nothing here does.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '0 5 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  marketplace:
+    # The Marketplace reads only public repositories.
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: hacs/action@main
+        with:
+          category: plugin
