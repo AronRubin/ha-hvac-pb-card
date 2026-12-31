@@ -113,6 +113,11 @@ export class HeatingSection implements Section {
       <fieldset>
         <legend>What does it have?</legend>
         ${parts.length && !found.tested ? html`<small>Ticked from what the thermostat’s integration says. This card was never tried with that integration, so please check.</small>` : nothing}
+        ${!parts.some(({ type }) => type === 'burner') && found.heat && found.heat !== 'found'
+          ? html`<small>${found.heat === 'heat pump'
+            ? 'This thermostat runs a heat pump, which the card can’t draw yet. Tick what else you have.'
+            : 'The thermostat doesn’t say what heats your home. Tick the burner if it is a furnace.'}</small>`
+          : nothing}
         <div class="tiles">${PART_KINDS.map((kind) => {
           const at = parts.findIndex(({ type }) => type === kind);
           return html`<label class="tile"><input type="checkbox" .checked=${at >= 0}
@@ -210,7 +215,7 @@ export class HeatingSection implements Section {
       }
       case 'humidifier':
         return html`
-          ${fields.entity({ label: 'Shows whether it runs', filter: RUNS, value: part.entity, instead: instead('entity'), change: set('entity') })}
+          ${fields.entity({ label: 'Shows whether it runs', filter: RUNS, value: part.entity, instead: instead('entity'), change: set('entity'), ...(part.entity && !search.saysWhenItRuns(part.entity) && { help: 'This one only says whether it may run, not when it does.' }) })}
           ${fields.entity({ label: 'Life left of its pad', filter: PERCENT, value: part.remaining, instead: instead('remaining'), change: set('remaining') })}`;
       default:
         return fields.entity({ label: 'Life left', filter: PERCENT, value: part.remaining, instead: instead('remaining'), change: set('remaining'), help: 'In percent. The card says when it is due.' });

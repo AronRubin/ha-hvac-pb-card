@@ -5,6 +5,7 @@ import { Series } from '../model/Series.ts';
 import { TYPICAL, volumeOf } from '../model/Typical.ts';
 import type { Activity, Target, ZoneReadings } from '../model/ZoneReadings.ts';
 import { PastStates } from './PastStates.ts';
+import { presetIn, stageIn } from './ThermostatAttributes.ts';
 import type { EntityMoment, HassEntity, HomeAssistant } from './types.ts';
 
 const ACTIVITY: Record<string, Activity | undefined> = {
@@ -21,6 +22,7 @@ const ACTIVITY: Record<string, Activity | undefined> = {
 const RUNNING: Record<string, boolean | undefined> = {
   on: true,
   humidifying: true,
+  drying: false,
   off: false,
   idle: false,
 };
@@ -79,11 +81,17 @@ export class HomeReader {
         temperatures: weather ? this.#series(weather, (m) => this.#temperatureIn(m, 'temperature')) : new Series([]),
         ...(sun && { sun }),
       },
-      outdoorAir: (config.outdoor_air ?? []).map(({ entity, scale }) => ({
-        scale: scale ?? 'unknown',
-        value: this.#number(entity),
-        past: this.#series(entity, numberIn),
-      })),
+      outdoorAir: (config.outdoor_air ?? []).map(({ entity, scale }) => {
+        const unit = this.#hass.states[entity]?.attributes.unit_of_measurement;
+        return {
+          name: this.#name(entity),
+          scale: scale ?? 'unknown',
+          value: this.#number(entity),
+          says: this.#says(entity),
+          ...(typeof unit === 'string' && unit && { unit }),
+          past: this.#series(entity, numberIn),
+        };
+      }),
       rooms: (config.rooms ?? []).map((room) => this.#room(room)),
       openings: (config.openings ?? []).map(({ entity, name }) => ({
         id: entity,
@@ -100,7 +108,8 @@ export class HomeReader {
   /** A Zone as its climate entity reports it. Activity is never worked out from the mode. */
   zone(entityId: string, name = this.#name(entityId)): ZoneReadings {
     const attributes = this.#reporting(entityId)?.attributes;
-    const preset = attributes?.preset_mode;
+    const preset = attributes && presetIn(attributes);
+    const activity = this.#activityOf(entityId);
     const nextChange = minutesOfDay(attributes?.next_activity_time);
     const target = (moment: Moment) => this.#targetIn(moment);
     const temperature = (moment: Moment) => this.#temperatureIn(moment, 'current_temperature');
@@ -109,17 +118,28 @@ export class HomeReader {
       id: entityId,
       name,
       reporting: this.#reporting(entityId) !== undefined,
-      activity: this.#read(entityId, activityIn),
+      activity: this.#read(entityId, activity),
       temperature: this.#read(entityId, temperature, this.#unit),
       humidity: this.#read(entityId, humidity, '%'),
       target: this.#read(entityId, target, this.#unit),
-      ...(typeof preset === 'string' && preset !== 'none' && { preset }),
+      ...(preset && { preset }),
       ...(nextChange !== undefined && { nextChange }),
-      activities: this.#series(entityId, activityIn),
+      activities: this.#series(entityId, activity),
       temperatures: this.#series(entityId, temperature),
       humidities: this.#series(entityId, humidity),
       targets: this.#series(entityId, target),
     };
+  }
+
+  /**
+   * How to read a thermostat's activity. Some never tell their online service what they do, except that the fan
+   * runs, which it also does while heating. Such a thermostat has gaps and only ever says "fan", so that is no answer.
+   */
+  #activityOf(entityId: string): (moment: Moment) => Activity | undefined {
+    const now = this.#reporting(entityId);
+    const said = [...this.#past.of(entityId).filter(isReporting), ...(now ? [now] : [])].filter(({ state }) => state !== 'off').map(activityIn);
+    const onlyFan = said.includes(undefined) && said.every((activity) => activity === undefined || activity === 'fan');
+    return onlyFan ? (moment) => (moment.state === 'off' ? activityIn(moment) : undefined) : activityIn;
   }
 
   /** The outdoor temperature from a weather entity. */
@@ -163,7 +183,6 @@ export class HomeReader {
     const [burner, cooler] = [source('burner'), source('air_conditioner')];
     const heat = this.#effort(burner, zones[0]!, 'heating');
     const cool = this.#effort(cooler, zones[0]!, 'cooling');
-    const hasLevels = (from: SourceConfig | undefined) => (from?.effort ?? from?.effort_when_unreported) !== undefined && from?.speeds !== 'one';
     return {
       zones,
       parts: new Set(parts.map(({ type }) => type)),
@@ -173,7 +192,7 @@ export class HomeReader {
       ...(maxAirflow !== undefined && { maxAirflow }),
       effort: { heat: heat.now, cool: cool.now },
       efforts: { heat: heat.past, cool: cool.past },
-      hasLevels: { heat: hasLevels(burner), cool: hasLevels(cooler) },
+      hasLevels: { heat: heat.hasLevels, cool: cool.hasLevels },
       effortsEstimated: { heat: heat.estimated, cool: cool.estimated },
       lives: new Map(
         parts.filter(wearsOut).map(({ type, remaining }): [WearingPart, Reading<number>] => [
@@ -194,28 +213,41 @@ export class HomeReader {
    * A source's effort while it is the one answering the call. Some equipment gives no number at its lowest
    * setting, and most gives none at all. How many speeds it has then says what to assume, and the reading is
    * marked estimated. With a single speed there is nothing to estimate: it runs at full or not at all.
+   * Where the thermostat lists its stages, the highest is full and a lower one is estimated.
    */
-  #effort(source: SourceConfig | undefined, zone: ZoneReadings, when: Activity) {
-    const nothing = { now: UNKNOWN as Reading<number>, past: new Series<number>([]), estimated: new Series<boolean>([]) };
+  #effort(source: SourceConfig | undefined, zone: ZoneReadings, when: 'heating' | 'cooling') {
+    const nothing = { now: UNKNOWN as Reading<number>, past: new Series<number>([]), estimated: new Series<boolean>([]), hasLevels: false };
     if (!source) return nothing;
-    const { speeds } = source;
+    const full = source.effort ? undefined : this.#fullStage(zone.id, when, source.speeds);
+    const speeds = source.speeds ?? (full && 'two');
+    const hasLevels = speeds !== 'one' && (source.effort ?? source.effort_when_unreported ?? full) !== undefined;
+    const atFull = ({ attributes }: Moment) => ((stageIn(attributes, when) ?? 0) >= full! ? 100 : undefined);
     const assumed = share(source.effort_when_unreported) ?? (speeds && TYPICAL.effort[speeds]);
     const mark = speeds === 'one' && source.effort_when_unreported === undefined ? 'known' : 'estimated';
-    const reported = source.effort ? this.#series(source.effort, numberIn) : new Series<number>([]);
+    const reported = source.effort ? this.#series(source.effort, numberIn) : full ? this.#series(zone.id, atFull) : new Series<number>([]);
     const past = zone.activities.with(reported, (activity, percent) =>
       activity !== when ? undefined : percent ? Math.min(1, percent / 100) : assumed,
     );
     const estimated = zone.activities.with(reported, (activity, percent) => activity === when && !percent && assumed !== undefined && mark === 'estimated');
     const { activity } = zone;
-    if (activity.mark === 'unknown' || activity.value !== when) return { ...nothing, past, estimated };
-    const live: Reading<number> = source.effort ? this.#read(source.effort, numberIn) : UNKNOWN;
+    if (activity.mark === 'unknown' || activity.value !== when) return { ...nothing, past, estimated, hasLevels };
+    const live: Reading<number> = source.effort ? this.#read(source.effort, numberIn) : full ? this.#read(zone.id, atFull) : UNKNOWN;
     const now: Reading<number> =
       live.mark !== 'unknown' && live.value > 0
         ? { ...live, value: Math.min(1, live.value / 100) }
         : assumed !== undefined
           ? { mark, value: assumed, updatedAt: activity.updatedAt }
           : UNKNOWN;
-    return { now, past, estimated };
+    return { now, past, estimated, hasLevels };
+  }
+
+  /** The stage that means full. With only a first stage ever seen, nothing says whether there is a second. */
+  #fullStage(thermostat: string, when: 'heating' | 'cooling', speeds: SourceConfig['speeds']): number | undefined {
+    if (speeds === 'one' || speeds === 'many') return undefined;
+    const now = this.#hass.states[thermostat];
+    const seen = [...this.#past.of(thermostat), ...(now ? [now] : [])].map(({ attributes }) => stageIn(attributes, when) ?? 0);
+    const highest = Math.max(0, ...seen);
+    return highest >= 2 ? highest : highest && speeds === 'two' ? 2 : undefined;
   }
 
   #room({ name, extras, ...sensors }: RoomConfig): Room {
@@ -258,17 +290,22 @@ export class HomeReader {
   #extras(extras: NamedEntity[] = []): Extra[] {
     return extras.map(({ entity, name }) => ({
       name: name ?? this.#name(entity),
-      says: this.#read(entity, () => {
-        const state = this.#hass.states[entity]!;
-        return this.#hass.formatEntityState?.(state) ?? [state.state, state.attributes.unit_of_measurement].filter(Boolean).join(' ');
-      }),
+      says: this.#read(entity, () => this.#says(entity)),
     }));
   }
 
+  /** What an entity reports, the way Home Assistant writes it. */
+  #says(entityId: string): string {
+    const state = this.#hass.states[entityId];
+    if (!state) return '';
+    return this.#hass.formatEntityState?.(state) ?? [state.state, state.attributes.unit_of_measurement].filter(Boolean).join(' ');
+  }
+
   #switchable(entityId: string, name = this.#name(entityId)): Switchable {
-    // A humidifier entity is "on" while it merely watches the humidity; its action says whether it runs.
+    // A humidifier entity is "on" while it merely watches the humidity. Its action says whether it runs, if it gives one.
+    const mayOnly = entityId.startsWith('humidifier.');
     const running = ({ state, attributes }: Moment) =>
-      typeof attributes.action === 'string' ? RUNNING[attributes.action] : RUNNING[state];
+      typeof attributes.action === 'string' ? RUNNING[attributes.action] : mayOnly && state === 'on' ? undefined : RUNNING[state];
     return { name, running: this.#read(entityId, running), past: this.#series(entityId, running) };
   }
 

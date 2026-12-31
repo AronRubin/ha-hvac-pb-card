@@ -1,4 +1,4 @@
-import { html, type TemplateResult } from 'lit';
+import { html, nothing, type TemplateResult } from 'lit';
 import { CUBIC_FOOT, TYPICAL, volumeOf } from '../model/Typical.ts';
 import { ANYTHING } from './HeatingSection.ts';
 import type { Section, Setup } from './Section.ts';
@@ -48,6 +48,10 @@ export class HouseSection implements Section {
         ${fields.number({ label: 'Ceiling height', value: height, unit: long!, typical: typical.height, change: set('ceiling_height') })}
       </div>
       <small>Count every floor that is heated or cooled.</small>
+      ${volume && (area ?? height) !== undefined
+        ? html`<div class="unused"><p class="tip">Not used, because the volume below is filled in.</p>
+            <button type="button" class="add" @click=${() => set('volume')(undefined)}>Use floor area and height</button></div>`
+        : nothing}
       ${fields.number({ label: 'Or the volume, if you know it', value: volume, unit: cubic!, change: set('volume'), ...(volume && { help: 'Used instead of the floor area and ceiling height.' }) })}
       ${fields.named({
         items: extras, label: 'Other sensors in the house', add: 'Add a sensor', filter: ANYTHING,

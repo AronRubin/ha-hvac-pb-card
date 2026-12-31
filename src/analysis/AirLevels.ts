@@ -25,14 +25,23 @@ export interface Judged {
   room?: string;
 }
 
+/** An outdoor reading. One on a scale the card does not know has no level: it is shown, never judged. */
+export interface OutdoorReading extends OutdoorAir {
+  now: number;
+  level?: Level;
+}
+
+export type OutdoorLevel = OutdoorReading & { level: Level; scale: 'us_aqi' | 'pm25' };
+
 /** How clean the air is, and what is helping or harming it. No sensor means no verdict. */
 export class AirLevels {
   /** The room with the most fine particles, averaged over the last hour so that cooking is not a verdict. */
   readonly particles?: Judged;
   readonly co2?: Judged;
-  readonly outdoors?: Judged & { scale: 'us_aqi' | 'pm25'; past: Series<number> };
-  /** An outdoor reading on a scale the card does not know. Shown, never judged. */
-  readonly outdoorsUnjudged?: number;
+  /** The one outdoor reading that stands for the air outside wherever there is room for only one. */
+  readonly outdoors?: OutdoorLevel;
+  /** The other outdoor readings, for the details. */
+  readonly alsoOutdoors: OutdoorReading[];
   readonly openings: { open: string[]; onPurpose: boolean; known: boolean; listed: number };
   readonly exhaust: { running: string[]; known: boolean; listed: number };
 
@@ -46,18 +55,10 @@ export class AirLevels {
     const co2 = worst(house.rooms, (room) => valueOf(room.co2));
     if (co2) this.co2 = { ...co2, level: levelOf(co2.value, LIMITS.co2) };
 
-    const outdoors = pickOutdoors(house.outdoorAir);
-    const value = outdoors && valueOf(outdoors.value);
-    if (outdoors && value !== undefined) {
-      if (outdoors.scale === 'unknown') this.outdoorsUnjudged = value;
-      else
-        this.outdoors = {
-          value,
-          scale: outdoors.scale,
-          past: outdoors.past,
-          level: levelOf(value, outdoors.scale === 'pm25' ? LIMITS.particles : LIMITS.us_aqi),
-        };
-    }
+    const reporting = house.outdoorAir.flatMap(readOutdoors);
+    const outdoors = summaryOf(reporting);
+    if (outdoors) this.outdoors = outdoors;
+    this.alsoOutdoors = reporting.filter((air) => air !== outdoors);
 
     const open = house.openings.filter((opening) => valueOf(opening.open));
     this.openings = {
@@ -84,10 +85,16 @@ export class AirLevels {
   }
 }
 
-/** A reading of particles beats any index, because it compares directly with indoors. */
-const pickOutdoors = (all: OutdoorAir[]): OutdoorAir | undefined => {
-  const reporting = all.filter(({ value }) => value.mark !== 'unknown');
-  return ['pm25', 'us_aqi', 'unknown'].map((scale) => reporting.find((air) => air.scale === scale)).find(Boolean);
+const readOutdoors = (air: OutdoorAir): OutdoorReading[] => {
+  const now = valueOf(air.value);
+  if (now === undefined) return [];
+  return [{ ...air, now, ...(air.scale !== 'unknown' && { level: levelOf(now, air.scale === 'pm25' ? LIMITS.particles : LIMITS.us_aqi) }) }];
+};
+
+/** The index sums up all pollutants, so it speaks for the air outside. Particles stand in only while no index reports. */
+const summaryOf = (reporting: OutdoorReading[]): OutdoorLevel | undefined => {
+  const judged = reporting.filter((air): air is OutdoorLevel => air.level !== undefined);
+  return judged.find(({ scale }) => scale === 'us_aqi') ?? judged[0];
 };
 
 function worst(rooms: Room[], read: (room: Room) => number | undefined): { value: number; room: string } | undefined {

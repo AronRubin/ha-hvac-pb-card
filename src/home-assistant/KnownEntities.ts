@@ -6,14 +6,25 @@ export type Place =
   | { part: 'burner' | 'air_conditioner'; as?: 'effort'; speeds?: Speeds }
   | { part: 'fan'; as: 'airflow' }
   | { part: 'filter' | 'uv_lamp' | 'electrostatic_cell'; as: 'remaining' }
-  | { part: 'humidifier'; as: 'entity' | 'remaining' }
-  | { fault: string };
+  | { part: 'humidifier'; as?: 'entity' | 'remaining' }
+  | { fault: string }
+  /** Exists only where the thermostat runs a heat pump. */
+  | { heatPump: true };
 
 interface Integration {
   /** Whether this table has been tried on real equipment. The others come from reading the integration's source. */
   tested: boolean;
-  /** By `translation_key`, the integration's own name for the entity. The owner can't change it. */
+  /**
+   * By `translation_key`, the integration's own name for the entity. The owner can't change it.
+   * An entity without one goes by its domain.
+   */
   places: Record<string, Place | undefined>;
+  /** The thermostat offers fan settings only where there is a fan. Others offer them everywhere. */
+  fanModesMeanFan?: boolean;
+  /** Every other device of the integration is a sensor in a room. */
+  roomSensors?: boolean;
+  /** Its outdoor temperature comes from the weather service or a sensor of its own, not from the outdoor unit. */
+  outdoorsFromAfar?: boolean;
 }
 
 /**
@@ -37,6 +48,32 @@ export const EQUIPMENT: Record<string, Integration | undefined> = {
       outdoor_unit_lockout: { fault: 'Outdoor unit locked out' },
     },
   },
+  // Home Assistant's own. What runs is in the thermostat's `equipment_running` attribute, see ThermostatAttributes.ts.
+  // Its fan settings are there even with a boiler.
+  ecobee: {
+    tested: false,
+    roomSensors: true,
+    places: {
+      humidifier: { part: 'humidifier', as: 'entity' },
+      aux_heat_only: { heatPump: true },
+      compressor_protection_min_temp: { heatPump: true },
+    },
+  },
+  // Home Assistant's own, for Honeywell Total Connect Comfort in North America. Its humidifier says whether it may run,
+  // never whether it does, so it is no sensor for that.
+  honeywell: {
+    tested: false,
+    fanModesMeanFan: true,
+    outdoorsFromAfar: true,
+    places: { humidifier: { part: 'humidifier' }, emergency_heat: { heatPump: true } },
+  },
+  // Home Assistant's own, for Honeywell Home and Resideo thermostats such as the T5, T6, T9 and T10.
+  lyric: {
+    tested: false,
+    fanModesMeanFan: true,
+    outdoorsFromAfar: true,
+    places: { emergency_heat: { heatPump: true } },
+  },
   // Home Assistant's own, for Trane and American Standard. The speed exists only for a variable compressor.
   nexia: {
     tested: false,
@@ -52,6 +89,12 @@ export const VEHICLES: ReadonlySet<string> = new Set([
 
 /** Integrations that report on the air outdoors, so their sensors never belong to a room. */
 export const OUTDOOR_AIR: ReadonlySet<string> = new Set(['airnow', 'airvisual', 'google_air_quality', 'openweathermap', 'waqi']);
+
+/** Pollutants the card shows outdoors by name, without a verdict. The index already counts them. */
+export const POLLUTANTS: readonly string[] = ['pm10', 'pm1', 'ozone', 'nitrogen_dioxide', 'nitrogen_monoxide', 'sulphur_dioxide', 'carbon_monoxide'];
+
+/** Sensors that repeat what another one on the same device says, by their integration's own name. */
+export const ECHOES: ReadonlySet<string> = new Set(['room_average_temperature']);
 
 /** The scale of an outdoor index, when its integration leaves no doubt. One integration can offer two that run in opposite directions. */
 export function scaleOf(entry: EntityEntry | undefined, name: string): OutdoorAirConfig['scale'] {

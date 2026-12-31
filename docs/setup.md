@@ -11,10 +11,29 @@ It asks only for what the card already uses. Still to come with the parts of the
 - **Guesses** match only by type. They are suggested and stay off until ticked, because a wrong sensor makes the card say false things with confidence.
 - Whatever is accepted is saved as an ordinary entity. Nothing changes later by itself.
 - Each known integration has a small table of internal names in `KnownEntities.ts`. A table nobody has tried on real equipment is marked untested, and the dialog says so.
+- A thermostat's room sensors are offered as rooms by their own names when they are in no area.
+- Weather sources with an hourly forecast come first, because the hours ahead need one.
 - Thermostats on one device are **Zones** of one **System**. For separate devices the dialog asks whether they run the same equipment, because nothing in Home Assistant says so.
 - Equipment is ticked from small pictures, with the finds already ticked. Which source is backup, which outdoor unit serves which heads, and how a burner takes in air and vents are asked only when they matter.
 - A found sensor that is not used is offered again in the dialog, for example one that came with an update. Equipment that is unticked and ticked again gets its found sensors back.
 - Choosing another thermostat replaces the equipment that came with the first one, unless the owner has already changed it.
+
+### What known thermostats report
+
+Carrier was tried on real equipment. The others come from reading the integration's source in Home Assistant 2026.12.4.
+
+| Integration | Found by itself | What to know |
+|---|---|---|
+| Carrier, `ha_carrier` | Burner, air conditioner, fan, filter, humidifier, UV lamp, lockouts | Reports effort and airflow |
+| ecobee, `ecobee` | Air conditioner, humidifier, room sensors | Lists the stages that run. The highest counts as full, once a second one was seen or the owner says there are two. Its CO₂ is an estimate and its indoor index has no known scale, so neither is suggested. Its weather has no hourly forecast |
+| Honeywell Total Connect Comfort, `honeywell` | Air conditioner, fan, humidifier | The humidifier says only that it may run. Some models never say whether they heat, and report the fan alone. The card then says that the activity isn't reported |
+| Honeywell Home and Resideo, `lyric` | Air conditioner, fan, room sensors | On, off and which kind of call, without stages |
+| Honeywell evohome, `evohome` | Nothing | Never says whether it heats, so the card shows temperatures only. Rooms come before the controller |
+| Trane and American Standard, `nexia` | Air conditioner | Compressor speed |
+
+Neither ecobee nor Honeywell says what heats the home, so the dialog asks for the burner. Settings that exist only with a heat pump show that there is one. The card can't draw it yet, and then doesn't tick an air conditioner either.
+
+Any other thermostat works from its standard attributes, including an ecobee or Honeywell connected through HomeKit.
 
 ## The dialog
 
@@ -32,6 +51,7 @@ Everything the dialog saves goes through one method, so that the companion integ
 - Only fans that blow air outdoors count as exhaust fans, and the dialog says so instead of asking for each.
 - The weather entity supplies the past, the forecast and the temperature that work is judged against. An outdoor sensor may show the temperature now. One on the equipment is only suggested, because it may sit in the sun.
 - An air index has its scale and direction saved per entity, because one integration can offer two that run in opposite directions. Without them the number is shown without a verdict.
+- The US index stands for the air outside in the sky, the closed row, the first read and the advice about windows, because it sums up all pollutants. Other outdoor sensors show when the air row is open: fine particles with a verdict, any other pollutant by name without one. Fine particles stand in for the index only while none reports.
 
 ## When something isn't known
 
@@ -44,6 +64,8 @@ Everything the dialog saves goes through one method, so that the companion integ
 | A chosen sensor no longer exists | That part turns unknown and says why when touched. The dialog offers a replacement |
 
 The 65%, the 40% and the typical house are round figures, not from a source.
+
+An entered volume is used before floor area and ceiling height. When both are there, the dialog says so beside the ones that are not used.
 
 An assumed value may describe, but no **Improvement** rests on one. The empty field says what filling it in would unlock.
 

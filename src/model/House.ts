@@ -36,8 +36,12 @@ export interface WeatherReadings {
 
 /** Outdoor air is only judged on a scale that is known, because some indexes run backwards. */
 export interface OutdoorAir {
+  name: string;
   scale: 'us_aqi' | 'pm25' | 'unknown';
   value: Reading<number>;
+  /** Its value as Home Assistant writes it. Only a pollutant has a unit, an index has none. */
+  says: string;
+  unit?: string;
   past: Series<number>;
 }
 

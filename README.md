@@ -24,6 +24,8 @@ It needs Home Assistant 2026.11 or later.
 
 The card starts with the likeliest thermostat and everything that certainly belongs to it. Its settings suggest what else was found in your home, such as rooms, windows and exhaust fans. A thermostat is all it needs: the rest is optional, and what you leave out is left out of the card.
 
+It works with any thermostat in Home Assistant. Carrier is the one tried on real equipment. ecobee, Honeywell and Trane are supported from their integrations' source code, so [please say](https://github.com/AronRubin/ha-hvac-pb-card/issues) what is wrong with yours. [What each one reports](docs/setup.md#what-known-thermostats-report) differs a lot.
+
 ## Settings in YAML
 
 The dialog writes these for you. [docs/setup.md](docs/setup.md) explains them.

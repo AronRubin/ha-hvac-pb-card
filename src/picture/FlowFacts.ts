@@ -128,7 +128,7 @@ export class FlowFacts {
     this.daylight = daylightAt(house.weather.sun, formats.minutesOfDay(story.now));
     this.sunUp = house.weather.sun ? house.weather.sun.elevation > 0 : this.daylight !== 'night';
     const { outdoors: air } = story.air;
-    if (air) this.outdoorAir = { text: `${air.scale === 'pm25' ? 'PM2.5' : 'AQI'} ${Math.round(air.value)}`, level: air.level };
+    if (air) this.outdoorAir = { text: `${air.scale === 'pm25' ? 'PM2.5' : 'AQI'} ${Math.round(air.now)}`, level: air.level };
     this.openings = story.air.openings.open.length ? 'open' : house.openings.length ? 'closed' : 'none';
     const about = story.findings.find((finding) => finding.about);
     if (about) this.marked = { about: about.about!, kind: about.kind === 'fault' ? 'fault' : 'warning' };

@@ -95,7 +95,7 @@ Every reading carries its value, unit, age, and one of three marks:
 
 The exact source is kept for "How it knows". **Amounts may be estimated; activity may not.** The one allowed conclusion: if a system has a single possible source, a call being answered means that source runs. Activity from an integration known to guess (heating whenever the mode is heat) is marked estimated, and the first read softens its wording.
 
-**Air readings** also carry what they measure, a room or outdoors, the averaging time, and for an index its scale and direction, because some run backwards. Good, fair and poor are worked out from a named standard and never stored as a reading.
+**Air readings** also carry what they measure, a room or outdoors, the averaging time, and for an index its scale and direction, because some run backwards. Where there is room for one outdoor reading, the index is it; single pollutants belong in the details. Good, fair and poor are worked out from a named standard and never stored as a reading.
 
 **Findings and faults** point at what they are about: a part, room, opening, system or the house.
 

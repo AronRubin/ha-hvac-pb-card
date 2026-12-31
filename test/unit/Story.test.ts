@@ -94,8 +94,24 @@ describe('Story', () => {
       ...scenario,
       config: { house: { ...scenario.config.house, outdoor_air: [{ entity: 'sensor.outdoor_index' }] } },
     }));
-    expect(story.air).toMatchObject({ outdoorsUnjudged: 172 });
+    expect(story.air.alsoOutdoors).toMatchObject([{ now: 172 }]);
+    expect(story.air.alsoOutdoors[0]!.level).toBeUndefined();
     expect(story.air.outdoors).toBeUndefined();
+  });
+
+  it('lets the index speak for the air outside, wherever particles stand in the list', async () => {
+    const { story, findings } = await read('smoke');
+    expect(story.house.outdoorAir.map(({ scale }) => scale)).toEqual(['pm25', 'unknown', 'us_aqi']);
+    expect(story.air.outdoors).toMatchObject({ scale: 'us_aqi', now: 172, level: 'poor' });
+    expect(story.air.alsoOutdoors).toMatchObject([{ scale: 'pm25', now: 86, level: 'poor' }, { name: 'Outdoor PM10', now: 112 }]);
+    expect(findings).toContain('Bedroom window is open');
+    expect(new FlowFacts(story).outdoorAir).toEqual({ text: 'AQI 172', level: 'poor' });
+  });
+
+  it('lets particles stand in while the index is silent', async () => {
+    const { story } = await read('smoke', withPast('sensor.outdoor_index', [[24, 'unavailable']]));
+    expect(story.air.outdoors).toMatchObject({ scale: 'pm25', now: 86 });
+    expect(new FlowFacts(story).outdoorAir!.text).toBe('PM2.5 86');
   });
 
   it('judges particles on an hour, not on one reading', async () => {

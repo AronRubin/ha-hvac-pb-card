@@ -161,3 +161,63 @@ test('lines in the chart are saved beside the house, not in it', async ({ page }
   expect('pattern_fill' in config.house).toBe(false);
   await expect(card.locator('.chart path[fill^="url(#lines-heat"]').first()).toBeAttached();
 });
+
+test('an ecobee just added asks what heats the home, and offers its room sensors by name', async ({ page }) => {
+  const { section, card, saved, errors } = await open(page, 'scenario=ecobee&setup=new');
+  const heating = await section('Heating and cooling');
+  const question = heating.getByText('The thermostat doesn’t say what heats your home');
+  await expect(question).toBeVisible();
+  await heating.getByRole('checkbox', { name: 'Furnace burner' }).check();
+  await expect(question).toHaveCount(0);
+  // Its second stage was seen in the past week, so the card can tell low from flat out.
+  await expect(card.getByRole('heading', { level: 2 })).toHaveText(/^Heating, (low|high|flat out)$/);
+  const rooms = await section('Rooms');
+  await rooms.getByRole('button', { name: 'Add Nursery' }).click();
+  expect((await saved()).house.rooms).toEqual([{ name: 'Nursery', temperature: ['sensor.nursery_temperature'] }]);
+  expect(errors).toEqual([]);
+});
+
+test('a weather source without an hourly forecast says so and offers a better one', async ({ page }) => {
+  const { dialog, section, saved } = await open(page, 'scenario=ecobee&setup=new');
+  const weather = await section('Weather');
+  await expect(weather.getByText('no hourly forecast')).toHaveCount(0);
+  await fill(weather.getByLabel('Weather', { exact: true }), 'weather.downstairs');
+  await expect(weather.getByText('This one has no hourly forecast')).toBeVisible();
+  await weather.getByRole('button', { name: 'Add Home' }).click();
+  await expect(dialog.getByText('This one has no hourly forecast')).toHaveCount(0);
+  expect((await saved()).house.weather).toBe('weather.home');
+});
+
+test('a Honeywell humidifier that only may run is not a sensor for when it does', async ({ page }) => {
+  const { section } = await open(page, 'scenario=honeywell&setup=new');
+  const heating = await section('Heating and cooling');
+  await heating.locator('.part summary', { hasText: 'Humidifier' }).click();
+  await fill(heating.getByLabel('Shows whether it runs'), 'humidifier.downstairs_humidifier');
+  await expect(heating.getByText('This one only says whether it may run')).toBeVisible();
+});
+
+test('a floor area that a volume overrules says so, and can take over', async ({ page }) => {
+  const { section, saved } = await open(page, 'scenario=heating-evening&setup=open');
+  const house = await section('House');
+  await expect(house.getByText('Not used, because the volume below is filled in')).toHaveCount(0);
+  // The volume's help names the floor area too.
+  await fill(house.getByRole('spinbutton', { name: 'Floor area ft²' }), '1500');
+  await expect(house.getByText('Not used, because the volume below is filled in')).toBeVisible();
+  await expect(house.locator('> summary')).toContainText('15,000 ft³');
+  await house.getByRole('button', { name: 'Use floor area and height' }).click();
+  await expect(house.locator('> summary')).toContainText('About 12,000 ft³');
+  expect('volume' in (await saved()).house).toBe(false);
+});
+
+test('a pollutant outdoors is added without asking for a scale', async ({ page }) => {
+  const { section, card, saved, errors } = await open(page, 'scenario=smoke&setup=new');
+  const air = await section('Air');
+  await expect(air.getByLabel('What does it measure?')).toHaveCount(1);
+  await air.getByRole('button', { name: 'Add Outdoor PM10' }).click();
+  await expect(air.getByText('The US index stands for the air outside.')).toBeVisible();
+  await expect(air.getByLabel('What does it measure?')).toHaveCount(1);
+  expect((await saved()).house.outdoor_air).toEqual([{ entity: 'sensor.outdoor_index', scale: 'us_aqi' }, { entity: 'sensor.outdoor_pm10' }]);
+  await card.getByRole('button', { name: /^Air quality/ }).click();
+  await expect(card.getByText('Outdoor PM10')).toBeVisible();
+  expect(errors).toEqual([]);
+});

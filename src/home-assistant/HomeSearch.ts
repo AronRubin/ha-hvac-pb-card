@@ -1,6 +1,6 @@
 import type { HouseDescription, NamedEntity, OutdoorAirConfig, PartConfig, RoomConfig, SystemConfig } from '../HvacCardConfig.ts';
-import { EQUIPMENT, OUTDOOR_AIR, scaleOf, VEHICLES, type Place } from './KnownEntities.ts';
-import type { AreaEntry, EntityEntry, HassEntity, HomeAssistant } from './types.ts';
+import { ECHOES, EQUIPMENT, OUTDOOR_AIR, POLLUTANTS, scaleOf, VEHICLES, type Place } from './KnownEntities.ts';
+import type { AreaEntry, DeviceEntry, EntityEntry, HassEntity, HomeAssistant } from './types.ts';
 
 /** Something in the home that the owner can accept. */
 export interface Candidate {
@@ -20,6 +20,8 @@ export interface Equipment {
   faults: NamedEntity[];
   /** False when what is known about this integration was never tried on real equipment. */
   tested: boolean;
+  /** What is known about where the heat comes from. Undefined when the thermostat only cools. */
+  heat?: 'found' | 'heat pump' | 'not said';
 }
 
 /** The readings of a room, by the device class of the sensors that give them. */
@@ -32,6 +34,10 @@ const OPENING_CLASSES = ['window', 'door', 'opening', 'garage_door'];
 // Names are only ever used to suggest or to leave out, never to switch something on.
 const OUTDOORS = /outdoor|outside|exterior|yard|garden|patio|porch|balcony|terrace|driveway/i;
 const NOT_ROOM_AIR = /fridge|freezer|refrigerat|oven|chip|cpu|processor|battery|water|coil|dew|feels|target|set[ _]?point|set[ _]temperature|supply|return|inlet|outlet|pool|aquarium/i;
+/** Bits of `supported_features`. */
+const SETS_TARGET = 1 | 2;
+const HOURLY_FORECAST = 2;
+
 const EXHAUST = /exhaust|extract|bath|hood|vent/i;
 
 /**
@@ -66,7 +72,9 @@ export class HomeSearch {
       const modes = Array.isArray(attributes.hvac_modes) ? attributes.hvac_modes : [];
       return (
         (EQUIPMENT[this.#entry(id)?.platform ?? ''] ? 4 : 0) + ('hvac_action' in attributes ? 2 : 0) +
-        (modes.includes('cool') || modes.includes('heat_cool') ? 1 : 0) - (state === 'unavailable' ? 3 : 0)
+        (modes.includes('cool') || modes.includes('heat_cool') ? 1 : 0) - (state === 'unavailable' ? 3 : 0) -
+        // A controller that only passes its mode on to the rooms, such as evohome's.
+        (typeof attributes.supported_features === 'number' && !(attributes.supported_features & SETS_TARGET) ? 2 : 0)
       );
     };
     return this.#all('climate')
@@ -85,22 +93,29 @@ export class HomeSearch {
   equipment(thermostats: readonly string[]): Equipment {
     const parts = new Map<PartConfig['type'], PartConfig>();
     const faults: NamedEntity[] = [];
-    let tested = true;
+    const makers = thermostats.map((id) => ({ id, known: EQUIPMENT[this.#entry(id)?.platform ?? ''] }));
+    let tested = makers.every(({ known }) => known?.tested !== false);
+    let heatPump = false;
     const add = (type: PartConfig['type'], more: object = {}) => parts.set(type, { type, ...parts.get(type), ...more } as PartConfig);
-    for (const { entity_id: id, platform = '', translation_key: key = '' } of this.#onDevicesOf(thermostats)) {
+    for (const { entity_id: id, platform = '', translation_key: key = id.split('.')[0]! } of this.#onDevicesOf(thermostats)) {
       const place: Place | undefined = EQUIPMENT[platform]?.places[key];
       if (!place || !this.exists(id)) continue;
       tested &&= EQUIPMENT[platform]!.tested;
-      if ('fault' in place) faults.push({ entity: id, name: place.fault });
+      if ('heatPump' in place) heatPump = true;
+      else if ('fault' in place) faults.push({ entity: id, name: place.fault });
       else add(place.part, { ...('speeds' in place && { speeds: place.speeds }), ...(place.as && { [place.as]: id }) });
     }
-    const cools = thermostats.some((id) => {
-      const modes = this.#hass.states[id]?.attributes.hvac_modes;
-      return Array.isArray(modes) && (modes.includes('cool') || modes.includes('heat_cool'));
-    });
-    if (cools) add('air_conditioner');
+    const offers = (attribute: string, ...wanted: string[]) => (id: string) => {
+      const modes = this.#hass.states[id]?.attributes[attribute];
+      return Array.isArray(modes) && (wanted.length ? wanted.some((mode) => modes.includes(mode)) : modes.length > 0);
+    };
+    // A heat pump cools with the same unit it heats with. As an air conditioner it would be shown resting all winter.
+    if (!heatPump && thermostats.some(offers('hvac_modes', 'cool', 'heat_cool'))) add('air_conditioner');
+    if (makers.some(({ id, known }) => known?.fanModesMeanFan && offers('fan_modes')(id))) add('fan');
+    const heats = thermostats.some(offers('hvac_modes', 'heat', 'heat_cool'));
+    const heat = heatPump ? 'heat pump' : parts.has('burner') ? 'found' : 'not said';
     const order: PartConfig['type'][] = ['burner', 'air_conditioner', 'fan', 'filter', 'humidifier', 'uv_lamp', 'electrostatic_cell'];
-    return { parts: order.flatMap((type) => parts.get(type) ?? []), faults, tested };
+    return { parts: order.flatMap((type) => parts.get(type) ?? []), faults, tested, ...(heats && { heat }) };
   }
 
   /** A system as it starts out: its thermostats, with everything that is certain switched on. */
@@ -116,8 +131,16 @@ export class HomeSearch {
       .map(({ entity_id: id }) => this.#candidate(id, [this.#says(id)]));
   }
 
-  get weathers(): Candidate[] {
-    return this.#all('weather').map(({ entity_id: id }) => this.#candidate(id, [this.#says(id)]));
+  /** Weather sources, those that say what the coming hours bring first. A thermostat's own often gives only days. */
+  get weathers(): (Candidate & { hourly: boolean })[] {
+    return this.#all('weather')
+      .map(({ entity_id: id, attributes }) => ({ ...this.#candidate(id, [this.#says(id)]), hourly: (Number(attributes.supported_features) & HOURLY_FORECAST) > 0 }))
+      .sort((a, b) => Number(b.hourly) - Number(a.hourly));
+  }
+
+  /** Whether a sensor says when something runs. Some humidifiers say only that they are allowed to. */
+  saysWhenItRuns(entity: string): boolean {
+    return !entity.startsWith('humidifier.') || typeof this.#hass.states[entity]?.attributes.action === 'string';
   }
 
   /** Temperature sensors outdoors. One on the equipment may sit in the sun or in its exhaust. */
@@ -125,10 +148,10 @@ export class HomeSearch {
     const beside = new Set(this.#onDevicesOf(thermostats).map(({ entity_id: id }) => id));
     return this.#sensors('temperature')
       .filter((id) => this.#isOutdoors(id) && !NOT_ROOM_AIR.test(this.nameOf(id)))
-      .map((id) => ({ ...this.#candidate(id, [this.#says(id)]), onEquipment: beside.has(id) }));
+      .map((id) => ({ ...this.#candidate(id, [this.#says(id)]), onEquipment: beside.has(id) && !EQUIPMENT[this.#entry(id)?.platform ?? '']?.outdoorsFromAfar }));
   }
 
-  /** Outdoor air on a scale the card can judge. Only an index whose scale is certain is a sure find. */
+  /** Outdoor air. Only an index whose scale is certain is a sure find. The rest adds to the details. */
   get outdoorAir(): (Candidate & OutdoorAirConfig & { sure: boolean })[] {
     const indexes = this.#sensors('aqi').flatMap((id) => {
       const scale = this.scaleOf(id);
@@ -138,7 +161,15 @@ export class HomeSearch {
       // AirNow works its particles out from its index, so they are not a second reading.
       .filter((id) => this.#isOutdoors(id) && this.#entry(id)?.platform !== 'airnow')
       .map((id) => ({ ...this.#candidate(id, ['Fine particles', this.#says(id)]), scale: 'pm25' as const, sure: false }));
-    return [...indexes, ...particles];
+    const pollutants = POLLUTANTS.flatMap((kind) => this.#sensors(kind))
+      .filter((id) => this.#isOutdoors(id))
+      .map((id) => ({ ...this.#candidate(id, [this.#says(id)]), sure: false }));
+    return [...indexes, ...particles, ...pollutants];
+  }
+
+  /** Whether a sensor measures the amount of something in the air, so that asking for its scale makes no sense. */
+  isPollutant(entity: string): boolean {
+    return POLLUTANTS.includes(this.#classOf(entity) ?? '');
   }
 
   /** The scale of an outdoor sensor, if there is no doubt about it. */
@@ -159,31 +190,52 @@ export class HomeSearch {
 
   get exhaustFans(): Candidate[] {
     return [...this.#all('fan'), ...this.#all('switch')]
-      .filter(({ entity_id: id }) => EXHAUST.test(`${this.nameOf(id)} ${id}`) && !this.#entry(id)?.entity_category)
+      // A thermostat's own switch for its ventilator only sets a timer, and a ventilator brings air in as well.
+      .filter(({ entity_id: id }) => EXHAUST.test(`${this.nameOf(id)} ${id}`) && !this.#entry(id)?.entity_category && !EQUIPMENT[this.#entry(id)?.platform ?? ''])
       .map(({ entity_id: id }) => this.#candidate(id, [this.#areaOf(id)?.name, this.#says(id)]));
   }
 
-  /** The home's areas that have sensors for a room's air. The thermostat's own readings are not a second room. */
+  /**
+   * The home's areas that have sensors for a room's air, then the thermostat's room sensors that are in no area.
+   * The thermostat's own readings are not a second room. ecobee's CO₂ is worked out from other gases, so it is no loss.
+   */
   rooms(thermostats: readonly string[]): FoundRoom[] {
     const beside = new Set(this.#onDevicesOf(thermostats).map(({ entity_id: id }) => id));
     const readings = Object.keys(ROOM_SENSORS) as RoomReading[];
-    const byArea = new Map<string, Partial<Record<RoomReading, string[]>>>();
+    const areas = Object.values(this.#hass.areas ?? {}).filter((area) => area !== undefined);
+    const byPlace = new Map<string, Partial<Record<RoomReading, string[]>>>();
     for (const reading of readings)
       for (const id of this.#sensors(ROOM_SENSORS[reading])) {
-        const area = this.#areaOf(id);
-        if (!area || beside.has(id) || OUTDOORS.test(area.name) || this.#isOutdoors(id) || NOT_ROOM_AIR.test(this.nameOf(id))) continue;
-        const found = byArea.get(area.area_id) ?? {};
-        byArea.set(area.area_id, { ...found, [reading]: [...(found[reading] ?? []), id] });
+        if (beside.has(id) || ECHOES.has(this.#entry(id)?.translation_key ?? '') || this.#isOutdoors(id) || NOT_ROOM_AIR.test(this.nameOf(id))) continue;
+        const place = this.#areaOf(id)?.name ?? this.#roomOfSensor(id, thermostats);
+        if (!place || OUTDOORS.test(place)) continue;
+        // A room sensor often has the name of an area it was never put in.
+        const name = areas.find((area) => area.name.toLowerCase() === place.toLowerCase())?.name ?? place;
+        const found = byPlace.get(name) ?? {};
+        byPlace.set(name, { ...found, [reading]: [...(found[reading] ?? []), id] });
       }
-    return Object.values(this.#hass.areas ?? {}).flatMap((area) => {
-      if (!area) return [];
-      const found = { ...byArea.get(area.area_id) };
-      // What the owner chose to stand for the area beats anything found by type.
-      if (area.temperature_entity_id) found.temperature = [area.temperature_entity_id];
-      if (area.humidity_entity_id) found.humidity = [area.humidity_entity_id];
+    // What the owner chose to stand for an area beats anything found by type.
+    for (const { name, temperature_entity_id: temperature, humidity_entity_id: humidity } of areas)
+      if (temperature || humidity) byPlace.set(name, { ...byPlace.get(name), ...(temperature && { temperature: [temperature] }), ...(humidity && { humidity: [humidity] }) });
+    const names = new Set([...areas.map(({ name }) => name), ...byPlace.keys()]);
+    return [...names].flatMap((name) => {
+      const found = byPlace.get(name) ?? {};
       const given = readings.filter((reading) => found[reading]);
-      return given.length ? [{ room: { name: area.name, ...found }, detail: capital(given.map((reading) => READING_NAME[reading]).join(', ')) }] : [];
+      return given.length ? [{ room: { name, ...found }, detail: capital(given.map((reading) => READING_NAME[reading]).join(', ')) }] : [];
     });
+  }
+
+  /** The room a thermostat's sensor stands in, by the name its owner gave it in the maker's app. */
+  #roomOfSensor(entity: string, thermostats: readonly string[]): string | undefined {
+    const entry = this.#entry(entity);
+    const device: DeviceEntry | undefined = this.#hass.devices?.[entry?.device_id ?? ''];
+    if (!device) return undefined;
+    const through = thermostats.some((id) => {
+      const own = this.#entry(id);
+      if (!own?.device_id) return false;
+      return device.via_device_id === own.device_id || (own.platform === entry!.platform && EQUIPMENT[own.platform ?? '']?.roomSensors);
+    });
+    return through ? (device.name_by_user ?? device.name ?? undefined)?.replace(/ sensor$/i, '') : undefined;
   }
 
   /** The house as it starts out, from what is certain: the likeliest thermostat with its equipment, and the weather. */
@@ -198,7 +250,6 @@ export class HomeSearch {
       systems: likeliest ? [this.system([likeliest.entity, ...others.map(({ entity }) => entity).filter((entity) => this.sameDevice(entity, likeliest.entity))])] : [],
     };
   }
-
 
   #entry(entity: string): EntityEntry | undefined {
     return this.#hass.entities?.[entity];

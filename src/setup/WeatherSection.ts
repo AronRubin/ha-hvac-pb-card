@@ -24,15 +24,20 @@ export class WeatherSection implements Section {
   render(): TemplateResult {
     const { draft, search, fields, change } = this.#setup;
     const { weather, outdoor_temperature: sensor, systems } = draft.house;
-    const others = search.weathers.filter(({ entity }) => entity !== weather);
+    const all = search.weathers;
+    const others = all.filter(({ entity }) => entity !== weather);
+    const onlyDays = all.some(({ entity, hourly }) => entity === weather && !hourly);
+    const better = weather ? (onlyDays ? others.filter(({ hourly }) => hourly) : []) : others;
     const found = search.outdoorTemperatures(systems.flatMap(({ zones }) => zones.map(({ entity }) => entity)));
     const use = (key: string) => (entity: string | undefined) => change(draft.set(['house', key], entity));
     return html`
       ${fields.entity({
         label: 'Weather', filter: [{ domain: 'weather' }], value: weather, instead: others[0]?.entity, change: use('weather'),
-        help: 'Tells how hard the system should be working, now and in the hours ahead.',
+        help: onlyDays
+          ? 'This one has no hourly forecast, so the card can’t say how the hours ahead will be.'
+          : 'Tells how hard the system should be working, now and in the hours ahead.',
       })}
-      ${weather ? nothing : fields.offers(others.map(({ entity, name, detail }) => ({ name, detail, add: () => use('weather')(entity) })))}
+      ${fields.offers(better.map(({ entity, name, detail }) => ({ name, detail, add: () => use('weather')(entity) })))}
       ${fields.entity({
         label: 'Your own sensor outdoors', filter: [{ domain: 'sensor', device_class: 'temperature' }], value: sensor, change: use('outdoor_temperature'),
         help: found.find(({ entity }) => entity === sensor)?.onEquipment

@@ -75,7 +75,7 @@ function openings(house: House, { zones }: SystemReadings, air: AirLevels): Find
       {
         ...base,
         advice: `Close ${open.length > 1 ? 'them' : 'it'}: the air outside is worse than the filter can keep up with.`,
-        evidence: `Its sensor reports it open. ${air.outdoors.scale === 'pm25' ? `Fine particles outside are at ${Math.round(air.outdoors.value)} µg/m³` : `The outdoor index is ${Math.round(air.outdoors.value)}, and above 100 is poor`}.`,
+        evidence: `Its sensor reports it open. ${air.outdoors.scale === 'pm25' ? `Fine particles outside are at ${Math.round(air.outdoors.now)} µg/m³` : `The outdoor index is ${Math.round(air.outdoors.now)}, and above 100 is poor`}.`,
       },
     ];
   if (activity === 'heating' || activity === 'cooling')

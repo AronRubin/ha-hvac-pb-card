@@ -1,5 +1,5 @@
 import { html, nothing, svg, type SVGTemplateResult, type TemplateResult } from 'lit';
-import { LIMITS, type Level } from '../analysis/AirLevels.ts';
+import { LIMITS, type Level, type OutdoorReading } from '../analysis/AirLevels.ts';
 import { DUE } from '../analysis/PartStatus.ts';
 import { SPAN } from '../analysis/Runs.ts';
 import type { Story } from '../analysis/Story.ts';
@@ -24,7 +24,7 @@ export class AirRow implements Row {
 
   /** Whether there is anything at all to show. */
   static hasSomething({ air, house, system }: Story): boolean {
-    return air.sensed || air.outdoorsUnjudged !== undefined || system.parts.has('filter') || house.openings.length + house.exhaustFans.length > 0;
+    return air.sensed || air.alsoOutdoors.length > 0 || system.parts.has('filter') || house.openings.length + house.exhaustFans.length > 0;
   }
 
   get warning(): boolean {
@@ -103,7 +103,7 @@ export class AirRow implements Row {
     const { air, filterPasses } = this.#story;
     const { trend } = this;
     const left = this.#left;
-    const { openings, exhaust, particles, co2, outdoors } = air;
+    const { openings, exhaust, particles, co2, outdoors, alsoOutdoors } = air;
     const inRoom = (room: string | undefined) => (this.#story.house.rooms.length > 1 && room ? `, ${room}` : '');
     const filter = [
       left !== undefined && (left <= DUE ? 'due for a change' : `${Math.round(left * 100)}% left`),
@@ -119,9 +119,7 @@ export class AirRow implements Row {
         ? renderFact('home', `Fine particles${inRoom(particles.room)}`, `${Math.round(particles.value)} µg/m³ · ${particles.level}`, particles.level === 'poor')
         : renderFact('home', 'Indoor air', 'no particle sensor')}
       ${co2 ? renderFact('fresh', `CO₂${inRoom(co2.room)}`, `${this.#story.formats.number(co2.value)} ppm · ${STALE[co2.level]}`) : nothing}
-      ${outdoors
-        ? renderFact('cloud', 'Outside air', outdoors.scale === 'pm25' ? `${Math.round(outdoors.value)} µg/m³ · ${outdoors.level}` : `AQI ${Math.round(outdoors.value)} · ${outdoors.level}`, outdoors.level === 'poor')
-        : air.outdoorsUnjudged === undefined ? nothing : renderFact('cloud', 'Outside air', `${Math.round(air.outdoorsUnjudged)}, scale not set`)}
+      ${[...(outdoors ? [outdoors] : []), ...alsoOutdoors].map(renderOutdoors)}
       ${filter ? renderFact('filter', 'Filter', filter) : nothing}
       ${openings.listed
         ? renderFact(openings.open.length ? 'window-open' : 'window', 'Windows',
@@ -142,5 +140,13 @@ export class AirRow implements Row {
     return sources.filter(Boolean).join(' ');
   }
 }
+
+/** Without a unit it is an index, and one on an unknown scale may run backwards. */
+const renderOutdoors = ({ scale, now, level, name, says, unit }: OutdoorReading): TemplateResult => {
+  const amount = Math.round(now);
+  if (scale === 'us_aqi') return renderFact('cloud', 'Outside air', `AQI ${amount} · ${level}`, level === 'poor');
+  if (scale === 'pm25') return renderFact('cloud', 'Fine particles outside', `${amount} µg/m³ · ${level}`, level === 'poor');
+  return renderFact('cloud', name, unit ? says : `${amount}, scale not set`);
+};
 
 const capital = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);

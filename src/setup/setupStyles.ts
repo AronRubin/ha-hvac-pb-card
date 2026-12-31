@@ -225,6 +225,15 @@ export const setupStyles = css`
     grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
     gap: 12px;
   }
+  .unused {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+  }
+  .unused > p {
+    flex: 1 1 180px;
+  }
   .pair + small {
     margin-top: -10px;
   }

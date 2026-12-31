@@ -27,6 +27,8 @@ export interface DeviceEntry {
   name_by_user?: string | null;
   area_id?: string | null;
   manufacturer?: string | null;
+  /** The device it reports through, such as the thermostat a room sensor belongs to. */
+  via_device_id?: string | null;
 }
 
 export interface AreaEntry {

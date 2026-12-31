@@ -17,6 +17,8 @@ export class HumidityRow implements Row {
   readonly #story: Story;
   readonly #reading: NonNullable<Story['humidity']>;
   readonly #lanes: TrendLane[];
+  /** How often it was humidified, as far as anything says so. */
+  readonly #humidified: number;
 
   constructor(story: Story) {
     this.#story = story;
@@ -25,11 +27,14 @@ export class HumidityRow implements Row {
       name, icon, colour, runs: past.stretches(story.now - SPAN, story.now).filter(({ value }) => value),
     });
     const cooling = story.runs.of('cool');
+    // One that never says when it runs must not be counted as never running.
+    const telling = story.system.humidifiers.filter(({ past }) => past.points.some(({ value }) => value !== undefined));
     this.#lanes = [
-      ...story.system.humidifiers.map(lane('drop', 'var(--cool)')).map((humidifier) => ({ ...humidifier, glance: true })),
+      ...telling.map(lane('drop', 'var(--cool)')).map((humidifier) => ({ ...humidifier, glance: true })),
       ...story.house.exhaustFans.map(lane('fan', 'var(--ink-2)')),
       ...(cooling.length ? [{ name: 'Cooling, dries the air', icon: 'snow' as const, colour: 'var(--cool)', runs: cooling }] : []),
     ];
+    this.#humidified = telling.length ? this.#lanes[0]!.runs.length : 0;
   }
 
   get warning(): boolean {
@@ -44,7 +49,7 @@ export class HumidityRow implements Row {
   get note(): string {
     const { dampness } = this.#reading;
     if (dampness !== 'good') return dampness[0]!.toUpperCase() + dampness.slice(1);
-    const times = this.#story.system.humidifiers.length ? this.#lanes[0]!.runs.length : 0;
+    const times = this.#humidified;
     return times ? `Good, humidified ${times > 2 ? `${times}×` : times > 1 ? 'twice' : 'once'}` : 'Good';
   }
 
@@ -78,8 +83,7 @@ export class HumidityRow implements Row {
     const high = Math.round(band.high);
     switch (dampness) {
       case 'high for the cold': {
-        const adding = system.humidifiers.length > 0 && this.#lanes[0]!.runs.length > 0;
-        const what = adding ? `Turning the humidifier down to ${high}% helps` : 'Airing briefly or running an exhaust fan helps';
+        const what = this.#humidified ? `Turning the humidifier down to ${high}% helps` : 'Airing briefly or running an exhaust fan helps';
         return `With ${formats.degrees(coldest!)} coming, water can collect on ordinary windows above about ${high}%. ${what}.`;
       }
       case 'damp':

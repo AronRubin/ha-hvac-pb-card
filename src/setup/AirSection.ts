@@ -1,10 +1,11 @@
 import { html, nothing, type TemplateResult } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import type { OutdoorAirConfig } from '../HvacCardConfig.ts';
+import { POLLUTANTS } from '../home-assistant/KnownEntities.ts';
 import type { Filter } from './Fields.ts';
 import { count, type Section, type Setup } from './Section.ts';
 
-const OUTDOOR: Filter[] = [{ domain: 'sensor', device_class: ['aqi', 'pm25'] }];
+const OUTDOOR: Filter[] = [{ domain: 'sensor', device_class: ['aqi', 'pm25', ...POLLUTANTS] }];
 const OPENING: Filter[] = [{ domain: 'binary_sensor', device_class: ['window', 'door', 'opening', 'garage_door'] }, { domain: 'cover' }];
 const EXHAUST: Filter[] = [{ domain: ['fan', 'switch', 'binary_sensor'] }];
 
@@ -66,7 +67,7 @@ export class AirSection implements Section {
         <legend>Air outside</legend>
         <small>With it the card can warn when a window lets in smoke.</small>
         ${outdoors.map((air, n) => this.#outdoors(air, n))}
-        ${outdoors.length > 1 ? html`<small>The card shows one of them. Fine particles come before an index.</small>` : nothing}
+        ${outdoors.length > 1 ? html`<small>The US index stands for the air outside. The others are shown when the air row is open.</small>` : nothing}
         ${fields.offers(this.#airFound.map(({ entity, name, detail }) => ({ name, detail, add: () => add('outdoor_air', withScale(entity)) })))}
         ${keyed(outdoors.length, fields.entity({ label: 'Add an outdoor sensor', filter: OUTDOOR, change: (entity) => entity && !outdoors.some((air) => air.entity === entity) && add('outdoor_air', withScale(entity)) }))}
       </fieldset>
@@ -95,7 +96,7 @@ export class AirSection implements Section {
           change(next ? draft.set(path, { entity: next, ...(known && { scale: known }) }) : draft.remove(['house', 'outdoor_air'], n));
         },
       })}
-      ${fields.choice({
+      ${search.isPollutant(entity) ? nothing : fields.choice({
         label: 'What does it measure?', value: scale, change: (next) => change(draft.set([...path, 'scale'], next)),
         options: [['us_aqi', 'US air quality index'], ['pm25', 'Fine particles, in µg/m³'], ['', 'Something else']],
         ...(!scale && { help: 'The card shows its number without saying good or bad, because some indexes run the other way.' }),

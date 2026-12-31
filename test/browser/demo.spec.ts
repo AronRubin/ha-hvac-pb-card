@@ -64,6 +64,14 @@ test('a row opens and closes, and stays as the person left it', async ({ page })
   await expect(comfort).toHaveAttribute('aria-expanded', 'false');
 });
 
+test('the index sums up the air outside, and the details name what is in it', async ({ page }) => {
+  const { card } = await open(page, 'scenario=smoke');
+  await expect(card.getByText('AQI 172, poor')).toBeVisible();
+  await expect(card.getByText(/^PM2\.5/)).toHaveCount(0);
+  for (const [name, value] of [['Outside air', 'AQI 172 · poor'], ['Fine particles outside', '86 µg/m³ · poor'], ['Outdoor PM10', '112 µg/m³']])
+    await expect(card.locator('.fact', { has: page.getByText(name!, { exact: true }) })).toContainText(value!);
+});
+
 test('a moment is in the same place in the chart and in every row', async ({ page }) => {
   for (const width of [344, 430]) {
     const { card } = await open(page, `scenario=heating-evening&width=${width}`);

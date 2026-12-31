@@ -2,6 +2,7 @@ import { inventHouse, type Held, type HouseOptions } from './InventedHouse.ts';
 import { around } from './rooms.ts';
 import type { Scenario } from './Scenario.ts';
 import { crowd } from './crowd.ts';
+import { ecobee, honeywell } from './otherThermostats.ts';
 
 /** A scenario in the list. Its week is only played when someone asks for it, because that takes a moment. */
 export interface ListedScenario {
@@ -78,9 +79,11 @@ export const scenarios: ListedScenario[] = [
   invented({
     id: 'smoke', title: 'Smoke outside, a window open', clock: '17:00', condition: 'fog', swing: 9, schedule: steady,
     outside: [[-180, 72], [0, 70], [36, 69]], fanSince: 3.2, humidity: [[-12, 44], [0, 46]],
-    ...around({ living: 75, bedroom: 75, study: 76, aqi: 172, particles: [[24, 6], [1.6, 21], [1.1, 38], [0.5, 47]], window: [[1.7, 0]] }),
+    ...around({ living: 75, bedroom: 75, study: 76, aqi: 172, outdoorParticles: [86, 112], particles: [[24, 6], [1.6, 21], [1.1, 38], [0.5, 47]], window: [[1.7, 0]] }),
   }),
   invented({ ...winter, id: 'no-air-sensors', title: 'No air sensors', clock: '19:30', outside: winterWeek(33), doing: 'heating', filterLeft: 85 }),
   { id: 'busy-home', title: 'A busy home, to set up', play: () => crowd(inventHouse({ ...winter, id: 'busy-home', title: 'A busy home, to set up', clock: '19:30', outside: winterWeek(33), doing: 'heating', wear: { humidifier: 35, uv_lamp: 64 }, ...around(evenRooms) })) },
+  { id: 'ecobee', title: 'An ecobee with room sensors', play: () => ecobee(inventHouse({ ...winter, id: 'ecobee', title: 'An ecobee with room sensors', clock: '06:40', outside: winterWeek(30), doing: 'heating' })) },
+  { id: 'honeywell', title: 'A Honeywell thermostat', play: () => honeywell(inventHouse({ ...winter, id: 'honeywell', title: 'A Honeywell thermostat', clock: '19:30', outside: winterWeek(33), doing: 'heating' })) },
   { id: bare.id, title: bare.title, play: () => bare },
 ];
