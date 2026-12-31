@@ -242,9 +242,9 @@ export const styles = css`
   .chart-head {
     display: grid;
     position: relative;
-    grid-template-columns: 1fr 1fr;
+    /* The second starts just past the line for now, where the words of the rows start too. */
+    grid-template-columns: calc(50% + 12px) 1fr;
     align-items: start;
-    gap: 0 12px;
     box-sizing: border-box;
     width: 100%;
     padding: 2px 16px 0;
@@ -303,7 +303,6 @@ export const styles = css`
   }
 
   .rows {
-    container-type: inline-size;
     padding-bottom: 8px;
   }
   .row {
@@ -321,23 +320,21 @@ export const styles = css`
   .row > button {
     display: flex;
     align-items: center;
-    gap: 12px;
     width: 100%;
-    min-height: 60px;
-    padding: 6px 16px;
+    padding: 0 12px 0 0;
   }
   .row > button:hover {
     background: color-mix(in srgb, var(--tint) 9%, transparent);
   }
-  .disc {
+  .recent {
     flex: none;
-    display: grid;
-    place-items: center;
-    width: 38px;
-    height: 38px;
-    border-radius: 50%;
+    overflow: visible;
+  }
+  .mark {
+    flex: none;
+    align-self: start;
+    margin: 13px 6px 0 11px;
     color: var(--tint);
-    background: color-mix(in srgb, var(--tint) 16%, var(--card));
   }
   .words {
     flex: 1;
@@ -348,8 +345,8 @@ export const styles = css`
   .words b {
     font-size: 15.5px;
   }
-  .scale {
-    flex: none;
+  .levels {
+    margin-top: 12px;
   }
   .level {
     fill: #3fa36b;
@@ -402,15 +399,6 @@ export const styles = css`
   }
   .rooms b {
     text-align: end;
-  }
-  @container (max-width: 389px) {
-    .row > button {
-      gap: 10px;
-    }
-    .disc {
-      width: 34px;
-      height: 34px;
-    }
   }
 
   /* Motion shows what runs, and how fast. Nothing moves for decoration. */

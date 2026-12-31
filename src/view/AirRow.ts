@@ -1,16 +1,14 @@
 import { html, nothing, svg, type SVGTemplateResult, type TemplateResult } from 'lit';
-import type { Level } from '../analysis/AirLevels.ts';
+import { LIMITS, type Level } from '../analysis/AirLevels.ts';
 import { DUE } from '../analysis/PartStatus.ts';
 import { SPAN } from '../analysis/Runs.ts';
 import type { Story } from '../analysis/Story.ts';
 import { valueOf } from '../model/Reading.ts';
 import { icon, type IconName } from './icons.ts';
 import { renderFact, type Row } from './Row.ts';
-import { renderTrend } from './Trend.ts';
+import { hasPast, renderTrend, type TrendOptions } from './Trend.ts';
 
 const LEVELS: Level[] = ['good', 'fair', 'poor'];
-/** Up to this many µg/m³ of fine particles is good. */
-const GOOD_PARTICLES = 9;
 const STALE = { good: 'fresh', fair: 'stale', poor: 'very stale' } as const;
 
 /** How clean the air is indoors and outdoors on one scale, with what is helping or harming it. */
@@ -60,37 +58,58 @@ export class AirRow implements Row {
     return valueOf(this.#story.system.lives.get('filter') ?? { mark: 'unknown' });
   }
 
-  scale = (width: number): SVGTemplateResult | typeof nothing => {
+  /** Fine particles indoors. Without a sensor for them the air outside, which says so. */
+  get trend(): TrendOptions | undefined {
+    const { air, house, now, formats } = this.#story;
+    const { particles, outdoors } = air;
+    const within = (high: number) => [{ from: now - SPAN, to: now, low: 0, high }];
+    const inside = house.rooms.find(({ name }) => name === particles?.room);
+    const number = (value: number) => String(Math.round(value));
+    const [good] = LIMITS.particles;
+    if (inside)
+      return {
+        now, formats, series: inside.particlesPast, least: 14, name: number, band: within(good),
+        edge: `good to ${good} µg`, description: 'Fine particles over the last 12 hours, in µg/m³',
+      };
+    if (!outdoors) return undefined;
+    const index = outdoors.scale === 'us_aqi';
+    const high = index ? LIMITS.us_aqi[0] : good;
+    return {
+      now, formats, series: outdoors.past, least: index ? 75 : 14, name: number, band: within(high),
+      edge: `outside, good to ${high}${index ? '' : ' µg'}`, description: `${index ? 'Air quality index' : 'Fine particles'} outside over the last 12 hours`,
+    };
+  }
+
+  /** Indoors and outdoors on one scale. */
+  #levels(width: number): SVGTemplateResult | typeof nothing {
     const { particles, outdoors } = this.#story.air;
     if (!particles && !outdoors) return nothing;
     const each = (width - 4) / 3;
     const middle = (level: Level) => 2 + (LEVELS.indexOf(level) + 0.5) * each - 1.5;
     const beside = particles && outdoors && particles.level === outdoors.level ? 10 : 0;
     const mark = (level: Level, name: IconName, shift: number) => svg`<g transform="translate(${middle(level) - 8.5 + shift} -1)">${icon(name, 17)}</g>`;
-    return svg`<svg class="scale" width=${width} height="40" viewBox="0 0 ${width} 40" aria-hidden="true">
+    return svg`<svg class="levels" width=${width} height="40" viewBox="0 0 ${width} 40" aria-hidden="true">
       ${LEVELS.map((level, n) => svg`<rect class="level ${level} ${particles?.level === level || outdoors?.level === level ? 'here' : ''}" x=${2 + n * each} y="17" width=${each - 3} height="6" rx="3" />
         <text class="quiet" x=${middle(level)} y="36" font-size="12" text-anchor="middle">${level}</text>`)}
       ${particles ? mark(particles.level, 'home', -beside) : nothing}${outdoors ? mark(outdoors.level, 'cloud', beside) : nothing}</svg>`;
-  };
+  }
 
   detail = (width: number): TemplateResult => {
-    const { air, house, filterPasses, now, formats } = this.#story;
+    const { air, filterPasses } = this.#story;
+    const { trend } = this;
     const left = this.#left;
     const { openings, exhaust, particles, co2, outdoors } = air;
-    const past = particles && house.rooms.find(({ name }) => name === particles.room)?.particlesPast;
     const inRoom = (room: string | undefined) => (this.#story.house.rooms.length > 1 && room ? `, ${room}` : '');
     const filter = [
       left !== undefined && (left <= DUE ? 'due for a change' : `${Math.round(left * 100)}% left`),
       filterPasses !== undefined && `${Math.round(filterPasses)}× in 24 h`,
     ].filter(Boolean).join(' · ');
     return html`
-      ${past
-        ? html`<small>Fine particles, ${particles!.room}, last 12 hours</small>
-          ${renderTrend({
-            now, formats, series: past, least: 14, name: (value) => String(Math.round(value)), description: 'Fine particles over the last 12 hours, in µg/m³',
-            band: [{ from: now - SPAN, to: now, low: 0, high: GOOD_PARTICLES }],
-          }, width)}`
+      ${trend && hasPast(trend)
+        ? html`<small>${particles ? `Fine particles, ${particles.room}` : `${outdoors!.scale === 'us_aqi' ? 'Air quality index' : 'Fine particles'} outside`}, last 12 hours</small>
+          ${renderTrend(trend, width)}`
         : nothing}
+      ${this.#levels(Math.min(width, 260))}
       ${particles
         ? renderFact('home', `Fine particles${inRoom(particles.room)}`, `${Math.round(particles.value)} µg/m³ · ${particles.level}`, particles.level === 'poor')
         : renderFact('home', 'Indoor air', 'no particle sensor')}

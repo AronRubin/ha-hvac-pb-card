@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { scenarios } from '../../demo/scenarios/index.ts';
 
 const open = async (page: Page, query: string) => {
@@ -62,6 +62,25 @@ test('a row opens and closes, and stays as the person left it', async ({ page })
   await card.getByRole('button', { name: /^Air quality/ }).click();
   await expect(card.getByText('AQI 63 · fair')).toBeVisible();
   await expect(comfort).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('a moment is in the same place in the chart and in every row', async ({ page }) => {
+  for (const width of [344, 430]) {
+    const { card } = await open(page, `scenario=heating-evening&width=${width}`);
+    const middle = async (part: Locator) => { const box = (await part.boundingBox())!; return box.x + box.width / 2; };
+    const now = await middle(card.locator('.chart text', { hasText: /^now$/ }));
+    const rows = card.locator('.recent');
+    await expect(rows).toHaveCount(3);
+    for (const dot of await rows.locator('circle').all()) expect(Math.abs((await middle(dot)) - now)).toBeLessThan(1);
+    await card.getByRole('button', { name: /^Enlarge the chart/ }).click();
+    const chart = card.getByRole('group', { name: /arrow keys/ });
+    await chart.focus();
+    for (let n = 0; n < 5; n++) await page.keyboard.press('ArrowLeft');
+    const read = await middle(chart.locator('path[stroke-dasharray="3 3"]').last());
+    expect(read).toBeLessThan(now - 5);
+    await expect(rows.locator('.reading')).toHaveCount(3);
+    for (const line of await rows.locator('.reading').all()) expect(Math.abs((await middle(line)) - read)).toBeLessThan(1);
+  }
 });
 
 test('a window can be marked as open on purpose, and stays marked', async ({ page }) => {

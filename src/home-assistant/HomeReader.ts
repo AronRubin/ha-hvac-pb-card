@@ -78,6 +78,7 @@ export class HomeReader {
       outdoorAir: (config.outdoor_air ?? []).map(({ entity, scale }) => ({
         scale: scale ?? 'unknown',
         value: this.#number(entity),
+        past: this.#series(entity, numberIn),
       })),
       rooms: (config.rooms ?? []).map((room) => this.#room(room)),
       openings: (config.openings ?? []).map(({ entity, name }) => ({
@@ -206,12 +207,14 @@ export class HomeReader {
 
   #room({ name, temperature, humidity, particles, co2 }: RoomConfig): Room {
     const number = (id: string | undefined) => (id ? this.#number(id) : UNKNOWN);
+    const degrees = (m: Moment) => this.#toHouseUnit(numberIn(m), this.#hass.states[temperature!]);
     return {
       name,
-      temperature: temperature ? this.#read(temperature, (m) => this.#toHouseUnit(numberIn(m), this.#hass.states[temperature]), this.#unit) : UNKNOWN,
+      temperature: temperature ? this.#read(temperature, degrees, this.#unit) : UNKNOWN,
       humidity: number(humidity),
       particles: number(particles),
       co2: number(co2),
+      temperatures: temperature ? this.#series(temperature, degrees) : new Series([]),
       humidities: humidity ? this.#series(humidity, numberIn) : new Series([]),
       particlesPast: particles ? this.#series(particles, numberIn) : new Series([]),
     };

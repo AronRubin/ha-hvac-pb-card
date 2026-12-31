@@ -82,6 +82,7 @@ A filter, a humidifier pad, a **UV lamp** and an **Electrostatic cell** each hav
 **A block's height is work:** effort for heating and cooling, and flow for a call for fan alone, where the fan is the main machine. Airflow has its own small lane in the enlarged chart. A block whose work is unknown gets one fixed height, paler and outlined, so that it can't be taken for a measured one. An estimated height is drawn like a measured one, and the readout says "about".
 
 - "Backup" is a role a heat source has in its system. If it carries the call alone, effort is its own, still marked as backup.
+- The closed rows below the chart draw their last 12 hours on the chart's own time axis, so that a reading can be matched with the runs above it. A moment read in the enlarged chart is marked in the rows too.
 - The 24 h chart shows heating, cooling and fan runs. Humidity and fresh-air runs show in their own rows, hot water in its row.
 
 ## Readings

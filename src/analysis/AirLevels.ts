@@ -10,7 +10,7 @@ export type Level = 'good' | 'fair' | 'poor';
  * Particles and the index: US EPA breakpoints (40 CFR 58, Appendix G, 2024), made for outdoor air.
  * CO₂: German Environment Agency, 2008. It tells how much fresh air people get, not whether the air is clean.
  */
-const LIMITS = {
+export const LIMITS = {
   particles: [9, 35.4],
   co2: [1000, 2000],
   us_aqi: [50, 100],
@@ -30,7 +30,7 @@ export class AirLevels {
   /** The room with the most fine particles, averaged over the last hour so that cooking is not a verdict. */
   readonly particles?: Judged;
   readonly co2?: Judged;
-  readonly outdoors?: Judged & { scale: 'us_aqi' | 'pm25' };
+  readonly outdoors?: Judged & { scale: 'us_aqi' | 'pm25'; past: Series<number> };
   /** An outdoor reading on a scale the card does not know. Shown, never judged. */
   readonly outdoorsUnjudged?: number;
   readonly openings: { open: string[]; onPurpose: boolean; known: boolean; listed: number };
@@ -54,6 +54,7 @@ export class AirLevels {
         this.outdoors = {
           value,
           scale: outdoors.scale,
+          past: outdoors.past,
           level: levelOf(value, outdoors.scale === 'pm25' ? LIMITS.particles : LIMITS.us_aqi),
         };
     }

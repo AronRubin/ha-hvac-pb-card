@@ -1,5 +1,7 @@
-import { html, nothing, type SVGTemplateResult, type TemplateResult } from 'lit';
+import { html, nothing, type TemplateResult } from 'lit';
 import { icon, type IconName } from './icons.ts';
+import { TimeAxis } from './TimeAxis.ts';
+import { renderRecent, type TrendOptions } from './Trend.ts';
 
 export interface Row {
   icon: IconName;
@@ -12,23 +14,30 @@ export interface Row {
   note: string;
   /** Set when the words are worth noticing. */
   warning: boolean;
-  /** Where things are now on a scale with a good range. Nothing without a reading. */
-  scale: (width: number) => SVGTemplateResult | typeof nothing;
+  /** Its last twelve hours, if anything records them. */
+  trend?: TrendOptions;
   detail: (width: number) => TemplateResult;
 }
 
-/** Below this width of the card, scales are smaller so that the words beside them keep to one line. */
-const NARROW = 390;
 const PADDING = 16;
 
-/** One line of the card that opens on touch. */
-export const renderRow = (row: Row, width: number, open: boolean, toggle: () => void): TemplateResult => html`
+export interface RowOptions {
+  now: number;
+  width: number;
+  open: boolean;
+  /** The moment being read in the chart. */
+  reading: number | undefined;
+  toggle: () => void;
+}
+
+/** One line of the card that opens on touch: its past under the chart's past, its words under the hours ahead. */
+export const renderRow = (row: Row, { now, width, open, reading, toggle }: RowOptions): TemplateResult => html`
   <section class="row ${row.warning ? 'warn' : row.tint}">
     <button aria-expanded=${open ? 'true' : 'false'} @click=${toggle}>
-      <span class="disc">${icon(row.icon, 21)}</span>
+      ${renderRecent(row.trend, TimeAxis.day(now, width), now, reading)}
       <span class="unseen">${row.name}: </span>
+      <span class="mark">${icon(row.icon, 19)}</span>
       <span class="words"><b>${row.title}</b><small>${row.note}</small></span>
-      ${row.scale(width < NARROW ? 116 : Math.min(200, Math.round(width * 0.4)))}
     </button>
     ${open ? html`<div class="detail">${row.detail(width - 2 * PADDING)}</div>` : nothing}
   </section>`;

@@ -20,7 +20,6 @@ export interface DayChartOptions {
   onRead: (at: number | undefined) => void;
 }
 
-const SIDE = 16;
 const AIR_LANE = 30;
 const CALL_ICON: Record<Call, IconName> = { heat: 'flame', cool: 'snow', fan: 'fan' };
 const DOING: Record<Call, string> = { heat: 'heating', cool: 'cooling', fan: 'fan only' };
@@ -44,7 +43,7 @@ export class DayChart {
     const { now, system } = story;
     this.#story = story;
     this.#options = options;
-    this.#axis = new TimeAxis(now - SPAN, now + SPAN, SIDE, width - SIDE);
+    this.#axis = TimeAxis.day(now, width);
     this.#temperatures = new TemperatureLines(story, this.#axis, large ? 132 : 84);
     this.#lanes = [new WorkLane(story.runs, story.ahead, this.#axis, now, this.#temperatures.bottom + (large ? 38 : 20), large ? 64 : 50)];
     this.#floor = this.#lanes.at(-1)!.floor;
@@ -111,7 +110,7 @@ export class DayChart {
       ${large ? marks.map(({ at }) => svg`<path d="M${x(at)} 16V${this.#floor}" stroke="var(--line)" />`) : nothing}
       ${ready ? this.#temperatures.render() : nothing}
       ${this.#lanes.map((lane) => lane.render(ready))}
-      ${large ? svg`<text class="quiet halo" x=${width - SIDE} y=${this.#temperatures.bottom + 33} font-size="12" text-anchor="end">flat out</text>` : nothing}
+      ${large ? svg`<text class="quiet halo" x=${this.#axis.right} y=${this.#temperatures.bottom + 33} font-size="12" text-anchor="end">flat out</text>` : nothing}
       ${this.#airflow()}
       <path d="M${x(now)} ${this.#temperatures.top}V${this.#floor}" stroke="var(--ink)" stroke-width="1.6" />
       ${ready ? this.#temperatures.labels() : nothing}

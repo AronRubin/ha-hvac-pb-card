@@ -27,6 +27,7 @@ export interface WeatherReadings {
 export interface OutdoorAir {
   scale: 'us_aqi' | 'pm25' | 'unknown';
   value: Reading<number>;
+  past: Series<number>;
 }
 
 export interface Room {
@@ -35,6 +36,7 @@ export interface Room {
   humidity: Reading<number>;
   particles: Reading<number>;
   co2: Reading<number>;
+  temperatures: Series<number>;
   humidities: Series<number>;
   particlesPast: Series<number>;
 }

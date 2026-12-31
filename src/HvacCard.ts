@@ -167,7 +167,9 @@ export class HvacCard extends LitElement {
         ${this.#hold(story)}
         ${this._width
           ? html`${this.#chart(story)}
-            <div class="rows">${rows.map(([section, row]) => renderRow(row, this._width - 2, this.#isOpen(story, section), () => this.#toggle(story, section)))}</div>`
+            <div class="rows">${rows.map(([section, row]) => renderRow(row, {
+              now: story.now, width: this._width - 2, open: this.#isOpen(story, section), reading: this._reading, toggle: () => this.#toggle(story, section),
+            }))}</div>`
           : nothing}
       </ha-card>`;
   }

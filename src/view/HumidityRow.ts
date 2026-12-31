@@ -5,8 +5,7 @@ import type { Switchable } from '../model/House.ts';
 import type { Series } from '../model/Series.ts';
 import type { IconName } from './icons.ts';
 import type { Row } from './Row.ts';
-import { renderScale } from './Scale.ts';
-import { renderTrend, type TrendLane } from './Trend.ts';
+import { renderTrend, type TrendLane, type TrendOptions } from './Trend.ts';
 
 const percent = (value: number): string => `${Math.round(value)}%`;
 
@@ -27,7 +26,7 @@ export class HumidityRow implements Row {
     });
     const cooling = story.runs.of('cool');
     this.#lanes = [
-      ...story.system.humidifiers.map(lane('drop', 'var(--cool)')),
+      ...story.system.humidifiers.map(lane('drop', 'var(--cool)')).map((humidifier) => ({ ...humidifier, glance: true })),
       ...story.house.exhaustFans.map(lane('fan', 'var(--ink-2)')),
       ...(cooling.length ? [{ name: 'Cooling, dries the air', icon: 'snow' as const, colour: 'var(--cool)', runs: cooling }] : []),
     ];
@@ -49,21 +48,18 @@ export class HumidityRow implements Row {
     return times ? `Good, humidified ${times > 2 ? `${times}×` : times > 1 ? 'twice' : 'once'}` : 'Good';
   }
 
-  scale = (width: number) => {
-    const { band, value } = this.#reading;
-    return renderScale({ from: 10, to: 75, low: band.low, high: band.high, dots: [{ value, colour: 'var(--ink)' }], names: [band.low, band.high].map((edge) => ({ value: edge, text: percent(edge) })) }, width);
-  };
-
-  detail = (width: number): TemplateResult => {
+  get trend(): TrendOptions {
     const { now, formats } = this.#story;
     const { low, high } = this.#reading.band;
-    return html`<small>${this.#reading.room ?? 'At the thermostat'}, last 12 hours</small>
-      ${renderTrend({
-        now, formats, series: this.#past(), least: 24, name: percent, lanes: this.#lanes,
-        band: [{ from: now - SPAN, to: now, low, high }], description: this.#description(),
-      }, width)}
-      <p class="note">${this.#advice()}</p>`;
-  };
+    return {
+      now, formats, series: this.#past(), least: 24, name: percent, lanes: this.#lanes,
+      band: [{ from: now - SPAN, to: now, low, high }], description: this.#description(),
+    };
+  }
+
+  detail = (width: number): TemplateResult => html`<small>${this.#reading.room ?? 'At the thermostat'}, last 12 hours</small>
+    ${renderTrend(this.trend, width)}
+    <p class="note">${this.#advice()}</p>`;
 
   #past(): Series<number> {
     const { room } = this.#reading;

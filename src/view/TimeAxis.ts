@@ -9,8 +9,14 @@ export interface Mark {
   text: string;
 }
 
+/** Room at both ends of the card's own time axis. */
+const SIDE = 16;
+
 /** Turns moments into places across a drawing. */
 export class TimeAxis {
+  /** Twelve hours back and twelve ahead across the card. The chart and the rows share it, so the same moment is always in the same place. */
+  static readonly day = (now: number, width: number): TimeAxis => new TimeAxis(now - SPAN, now + SPAN, SIDE, width - SIDE);
+
   readonly from: number;
   readonly to: number;
   readonly left: number;
